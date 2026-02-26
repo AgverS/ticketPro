@@ -1,0 +1,36 @@
+namespace TicketPro.Api.Authorization;
+
+public enum Permission
+{
+    ViewPublicEvents,
+    UseCalendar,
+    UseMap,
+    SearchAndFilterEvents,
+    ViewOrganizersAndVenues,
+    RegisterAccount,
+    RegisterForEvent,
+    ManageOwnRegistrations,
+    ManageFavorites,
+    ManageSubscriptions,
+    ManageNotificationSettings,
+    LeaveFeedback,
+    ReportContent,
+    ManageOwnEvents,
+    SubmitEventsForModeration,
+    ManageEventParticipants,
+    ManageCheckIn,
+    SendParticipantNotifications,
+    ProposeVenues,
+    ExportParticipants,
+    ExportCalendar,
+    ModerateEvents,
+    ModerateReports,
+    BlockAccounts,
+    ModerateCommentsAndMedia,
+    ManageDirectories,
+    ManageVenuesDirectory,
+    AssignRoles,
+    ManageSystemSettings,
+    ViewAuditLog,
+    ViewAnalytics
+}

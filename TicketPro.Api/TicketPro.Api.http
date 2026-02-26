@@ -1,0 +1,6 @@
+@TicketPro.Api_HostAddress = http://localhost:5269
+
+GET {{TicketPro.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

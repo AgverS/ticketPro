@@ -1,0 +1,2388 @@
+@page "/"
+@inject CityEventsService EventsService
+@inject RbacPolicyService Rbac
+
+<PageTitle>CityPulse C#</PageTitle>
+
+<section class="hero container reveal">
+    <p class="eyebrow">Платформа учета городских событий</p>
+    <h1>Городские мероприятия: каталог, регистрация, карта, RBAC и админка</h1>
+    <p class="lead">
+        Демонстрационная реализация всех ключевых модулей: гость, участник, организатор и администратор.
+    </p>
+</section>
+
+<section class="container panel reveal">
+    <div class="section-head">
+        <h2>Авторизация</h2>
+        <p>Регистрация и вход в систему</p>
+    </div>
+
+    @if (CurrentUser is null)
+    {
+        <div class="auth-grid">
+            <EditForm Model="RegisterForm" OnValidSubmit="Register" class="form">
+                <DataAnnotationsValidator />
+                <h3>Регистрация</h3>
+
+                <label>
+                    Имя
+                    <InputText @bind-Value="RegisterForm.Name" />
+                    <ValidationMessage For="() => RegisterForm.Name" />
+                </label>
+
+                <label>
+                    Email
+                    <InputText @bind-Value="RegisterForm.Email" />
+                    <ValidationMessage For="() => RegisterForm.Email" />
+                </label>
+
+                <label>
+                    Пароль
+                    <InputText @bind-Value="RegisterForm.Password" type="password" />
+                    <ValidationMessage For="() => RegisterForm.Password" />
+                </label>
+
+                <label>
+                    Повтор пароля
+                    <InputText @bind-Value="RegisterForm.ConfirmPassword" type="password" />
+                    <ValidationMessage For="() => RegisterForm.ConfirmPassword" />
+                </label>
+
+                <label>
+                    Роль
+                    <InputSelect @bind-Value="RegisterForm.RequestedRole">
+                        <option value="@AppRole.User">Пользователь</option>
+                        <option value="@AppRole.Organizer">Организатор</option>
+                    </InputSelect>
+                </label>
+
+                <button class="btn" type="submit">Создать аккаунт</button>
+            </EditForm>
+
+            <EditForm Model="LoginForm" OnValidSubmit="Login" class="form">
+                <DataAnnotationsValidator />
+                <h3>Вход</h3>
+
+                <label>
+                    Email
+                    <InputText @bind-Value="LoginForm.Email" />
+                    <ValidationMessage For="() => LoginForm.Email" />
+                </label>
+
+                <label>
+                    Пароль
+                    <InputText @bind-Value="LoginForm.Password" type="password" />
+                    <ValidationMessage For="() => LoginForm.Password" />
+                </label>
+
+                <button class="btn" type="submit">Войти</button>
+
+                <p class="meta">
+                    Демо-аккаунты:<br />
+                    `user@citypulse.local / user123`<br />
+                    `organizer@citypulse.local / organizer123`<br />
+                    `admin@citypulse.local / admin123`
+                </p>
+            </EditForm>
+        </div>
+    }
+    else
+    {
+        <div class="feature-card">
+            <h3>Текущий профиль</h3>
+            <p class="meta">@CurrentUser.Name · @CurrentUser.Email · Роль: @RoleLabel(CurrentRole)</p>
+            <button class="btn btn-ghost" type="button" @onclick="Logout">Выйти</button>
+        </div>
+    }
+
+    <p class="form-message">@AuthMessage</p>
+</section>
+
+<section class="container panel reveal">
+    <div class="section-head">
+        <h2>RBAC: роли и права</h2>
+        <p>Текущая роль: @RoleLabel(CurrentRole)</p>
+    </div>
+
+    <div class="chip-row">
+        @foreach (var permission in ActivePermissions)
+        {
+            <span class="chip">@PermissionLabel(permission)</span>
+        }
+    </div>
+</section>
+
+<section id="calendar" class="container panel reveal">
+    <div class="section-head">
+        <h2>Каталог и календарь</h2>
+        <div class="calendar-controls">
+            <button class="btn btn-ghost" type="button" @onclick="PrevMonth">Назад</button>
+            <p>@CurrentMonthLabel</p>
+            <button class="btn btn-ghost" type="button" @onclick="NextMonth">Вперед</button>
+        </div>
+    </div>
+
+    <div class="segmented">
+        <button class="btn btn-ghost @(CalendarView == CalendarViewMode.Month ? "active" : string.Empty)" type="button" @onclick="() => SetView(CalendarViewMode.Month)">Месяц</button>
+        <button class="btn btn-ghost @(CalendarView == CalendarViewMode.Week ? "active" : string.Empty)" type="button" @onclick="() => SetView(CalendarViewMode.Week)">Неделя</button>
+        <button class="btn btn-ghost @(CalendarView == CalendarViewMode.Day ? "active" : string.Empty)" type="button" @onclick="() => SetView(CalendarViewMode.Day)">День</button>
+        <button class="btn btn-ghost @(CalendarView == CalendarViewMode.List ? "active" : string.Empty)" type="button" @onclick="() => SetView(CalendarViewMode.List)">Список</button>
+    </div>
+
+    <div class="filters-grid">
+        <label>
+            Поиск
+            <InputText @bind-Value="CatalogFilter.Search" placeholder="Название, тег, площадка" />
+        </label>
+
+        <label>
+            Дата от
+            <InputDate @bind-Value="CatalogFilter.DateFrom" />
+        </label>
+
+        <label>
+            Дата до
+            <InputDate @bind-Value="CatalogFilter.DateTo" />
+        </label>
+
+        <label>
+            Категория
+            <InputSelect @bind-Value="CatalogFilter.Category">
+                @foreach (var option in CategoryOptions)
+                {
+                    <option value="@option">@option</option>
+                }
+            </InputSelect>
+        </label>
+
+        <label>
+            Тег
+            <InputSelect @bind-Value="CatalogFilter.Tag">
+                @foreach (var option in TagOptions)
+                {
+                    <option value="@option">@option</option>
+                }
+            </InputSelect>
+        </label>
+
+        <label>
+            Район
+            <InputSelect @bind-Value="CatalogFilter.District">
+                @foreach (var option in DistrictOptions)
+                {
+                    <option value="@option">@option</option>
+                }
+            </InputSelect>
+        </label>
+
+        <label>
+            Формат
+            <InputSelect @bind-Value="CatalogFilter.Format">
+                <option value="Все">Все</option>
+                @foreach (var format in Enum.GetValues<EventFormat>())
+                {
+                    <option value="@format">@FormatLabel(format)</option>
+                }
+            </InputSelect>
+        </label>
+
+        <label>
+            Цена
+            <InputSelect @bind-Value="CatalogFilter.PriceFilter">
+                <option value="@PriceFilterMode.All">Все</option>
+                <option value="@PriceFilterMode.Free">Бесплатно</option>
+                <option value="@PriceFilterMode.Paid">Платно</option>
+            </InputSelect>
+        </label>
+
+        <label>
+            Возраст
+            <InputSelect @bind-Value="CatalogFilter.AgeRestriction">
+                <option value="Все">Все</option>
+                <option value="0+">0+</option>
+                <option value="6+">6+</option>
+                <option value="12+">12+</option>
+                <option value="16+">16+</option>
+                <option value="18+">18+</option>
+            </InputSelect>
+        </label>
+    </div>
+
+    <div class="filters-switches">
+        <label class="checkbox-row">
+            <InputCheckbox @bind-Value="CatalogFilter.OnlyWithSeats" />
+            <span>Только с местами</span>
+        </label>
+
+        <label class="checkbox-row">
+            <InputCheckbox @bind-Value="CatalogFilter.OnlyAccessible" />
+            <span>Только доступные</span>
+        </label>
+
+        <button class="btn btn-ghost" type="button" @onclick="ApplyFilters">Применить</button>
+        <button class="btn btn-ghost" type="button" @onclick="ResetFilters">Сбросить</button>
+
+        @if (Can(Permission.ExportCalendar))
+        {
+            <button class="btn btn-ghost" type="button" @onclick="BuildCalendarIcs">Экспорт ICS</button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(CalendarIcsContent))
+    {
+        <a class="btn btn-ghost btn-small" href="@CalendarIcsHref" download="citypulse-calendar.ics">Скачать calendar.ics</a>
+    }
+
+    @if (CalendarView == CalendarViewMode.Month)
+    {
+        <div class="calendar-grid">
+            @foreach (var day in WeekDays)
+            {
+                <div class="meta">@day</div>
+            }
+
+            @for (var i = 0; i < LeadingEmptyCells; i++)
+            {
+                <div></div>
+            }
+
+            @foreach (var date in CalendarDays)
+            {
+                var hasEvents = CatalogEvents.Any(x => x.Date == date);
+                var classes = "day";
+                if (hasEvents)
+                {
+                    classes += " has-events";
+                }
+
+                if (date == SelectedDate)
+                {
+                    classes += " selected";
+                }
+
+                <button class="@classes" type="button" @onclick="() => SelectDate(date)">
+                    <strong>@date.Day</strong><br />
+                    <small>@(hasEvents ? "Есть события" : string.Empty)</small>
+                </button>
+            }
+        </div>
+    }
+
+    <div class="events-wrapper">
+        <h3>@CalendarCaption</h3>
+        <div class="events-list">
+            @if (DisplayEvents.Count == 0)
+            {
+                <p class="meta">События не найдены.</p>
+            }
+            else
+            {
+                @foreach (var ev in DisplayEvents)
+                {
+                    <article class="event-card">
+                        <h4>@ev.Title</h4>
+                        <p>@ev.ShortDescription</p>
+                        <p class="meta">@ev.Date.ToString("dd.MM.yyyy") · @ev.Time · @ev.Place</p>
+                        <p class="meta">@ev.Category · @FormatLabel(ev.Format) · @PriceLabel(ev) · @SeatLabel(ev)</p>
+                        <p class="meta">Статус: <span class="status-badge">@EventStatusLabel(ev.Status)</span></p>
+                        <p class="meta">Организатор: @ev.OrganizerName</p>
+
+                        <div class="event-actions">
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => SelectMapEvent(ev)">На карте</button>
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetInteractionEvent(ev.Id)">Отзывы/комменты</button>
+
+                            @if (Can(Permission.RegisterForEvent) && ev.Status == EventStatus.Published)
+                            {
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => PrepareRegistration(ev.Id)">Записаться</button>
+                            }
+
+                            @if (Can(Permission.ManageFavorites))
+                            {
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => ToggleFavorite(ev.Id)">
+                                    @(FavoriteEventIds.Contains(ev.Id) ? "Убрать из избранного" : "В избранное")
+                                </button>
+                            }
+                        </div>
+                    </article>
+                }
+            }
+        </div>
+    </div>
+</section>
+
+<section id="register" class="container panel reveal">
+    <div class="section-head">
+        <h2>Регистрация на события</h2>
+        <p>Индивидуальная/групповая регистрация, статусы, QR</p>
+    </div>
+
+    @if (!Can(Permission.RegisterForEvent))
+    {
+        <p class="meta">Для регистрации нужен аккаунт.</p>
+    }
+    else
+    {
+        <EditForm Model="RegistrationForm" OnValidSubmit="RegisterOnEvent" class="form">
+            <DataAnnotationsValidator />
+
+            <label>
+                Имя
+                <InputText @bind-Value="RegistrationForm.Name" />
+                <ValidationMessage For="() => RegistrationForm.Name" />
+            </label>
+
+            <label>
+                Email
+                <InputText @bind-Value="RegistrationForm.Email" />
+                <ValidationMessage For="() => RegistrationForm.Email" />
+            </label>
+
+            <label>
+                Событие
+                <InputSelect @bind-Value="RegistrationForm.EventId">
+                    <option value="">Выберите событие</option>
+                    @foreach (var ev in RegistrationCandidates)
+                    {
+                        <option value="@ev.Id">@ev.Title (@ev.Date.ToString("dd.MM.yyyy"))</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => RegistrationForm.EventId" />
+            </label>
+
+            <label>
+                Размер группы
+                <InputNumber @bind-Value="RegistrationForm.GroupSize" />
+                <ValidationMessage For="() => RegistrationForm.GroupSize" />
+            </label>
+
+            <label class="full-width">
+                Ответ на вопрос организатора
+                <InputText @bind-Value="RegistrationForm.CustomAnswer" placeholder="Например: нужен перевод на жестовый язык" />
+            </label>
+
+            <label class="checkbox-row full-width">
+                <InputCheckbox @bind-Value="RegistrationForm.ConsentAccepted" />
+                <span>Согласие на обработку данных</span>
+            </label>
+
+            <button class="btn" type="submit">Отправить заявку</button>
+        </EditForm>
+
+        <p class="form-message">@RegistrationMessage</p>
+    }
+
+    @if (Can(Permission.ManageOwnRegistrations))
+    {
+        <div class="table-wrap">
+            <h3>Мои регистрации</h3>
+            <table>
+                <thead>
+                <tr>
+                    <th>Событие</th>
+                    <th>Группа</th>
+                    <th>Статус</th>
+                    <th>QR</th>
+                    <th>Чек-ин</th>
+                    <th>Действие</th>
+                </tr>
+                </thead>
+                <tbody>
+                @if (MyRegistrations.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="meta">Пока нет регистраций.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var reg in MyRegistrations)
+                    {
+                        <tr>
+                            <td>@reg.EventTitle</td>
+                            <td>@reg.GroupSize</td>
+                            <td>@RegistrationStatusLabel(reg.Status)</td>
+                            <td><code>@reg.QrToken</code></td>
+                            <td>@(reg.IsCheckedIn ? "Да" : "Нет")</td>
+                            <td>
+                                @if (reg.Status is RegistrationStatus.Created or RegistrationStatus.Confirmed or RegistrationStatus.WaitingList)
+                                {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => CancelRegistration(reg.Id)">Отменить</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@if (Can(Permission.ManageFavorites) || Can(Permission.ManageSubscriptions))
+{
+    <section class="container panel reveal">
+        <div class="section-head">
+            <h2>Персонализация</h2>
+            <p>Избранное, подписки и рекомендации</p>
+        </div>
+
+        <div class="feature-grid">
+            <div class="feature-card">
+                <h3>Избранные события</h3>
+                @if (FavoriteEvents.Count == 0)
+                {
+                    <p class="meta">Добавьте события в избранное.</p>
+                }
+                else
+                {
+                    <ul class="clean-list">
+                        @foreach (var ev in FavoriteEvents)
+                        {
+                            <li>@ev.Title (@ev.Date.ToString("dd.MM"))</li>
+                        }
+                    </ul>
+                }
+            </div>
+
+            <div class="feature-card">
+                <h3>Подписки по категориям</h3>
+                <div class="chip-row">
+                    @foreach (var category in CategoryOptions.Where(x => x != "Все"))
+                    {
+                        <button class="chip-toggle @(CategorySubscriptions.Contains(category) ? "active" : string.Empty)"
+                                type="button"
+                                @onclick="() => ToggleCategorySubscription(category)">
+                            @category
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </section>
+}
+
+@if (Can(Permission.ManageNotificationSettings))
+{
+    <section class="container panel reveal">
+        <div class="section-head">
+            <h2>Уведомления</h2>
+            <p>Email / Push / Telegram / In-App</p>
+        </div>
+
+        <EditForm Model="NotificationSettings" OnValidSubmit="SaveNotificationSettings" class="form">
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="NotificationSettings.EmailEnabled" />
+                <span>Email уведомления</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="NotificationSettings.PushEnabled" />
+                <span>Push уведомления</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="NotificationSettings.TelegramEnabled" />
+                <span>Telegram уведомления</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="NotificationSettings.InAppEnabled" />
+                <span>Внутренние уведомления</span>
+            </label>
+
+            <label>
+                Напоминание за (часов)
+                <InputNumber @bind-Value="NotificationSettings.ReminderHoursBefore" />
+            </label>
+
+            <label>
+                Telegram handle
+                <InputText @bind-Value="NotificationSettings.TelegramHandle" />
+            </label>
+
+            <button class="btn" type="submit">Сохранить настройки</button>
+        </EditForm>
+
+        <p class="form-message">@NotificationMessage</p>
+
+        <div class="table-wrap">
+            <h3>Лента уведомлений</h3>
+            <table>
+                <thead>
+                <tr>
+                    <th>Канал</th>
+                    <th>Заголовок</th>
+                    <th>Текст</th>
+                    <th>Дата</th>
+                    <th>Статус</th>
+                </tr>
+                </thead>
+                <tbody>
+                @if (Notifications.Count == 0)
+                {
+                    <tr>
+                        <td colspan="5" class="meta">Пока нет уведомлений.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var item in Notifications)
+                    {
+                        <tr>
+                            <td>@item.Channel</td>
+                            <td>@item.Title</td>
+                            <td>@item.Message</td>
+                            <td>@item.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>
+                                @if (item.IsRead)
+                                {
+                                    <span>Прочитано</span>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => MarkRead(item.Id)">Отметить</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+<section class="container panel reveal">
+    <div class="section-head">
+        <h2>Комментарии, отзывы и жалобы</h2>
+        <p>Модерация доступна администратору</p>
+    </div>
+
+    <label>
+        Событие для обсуждения
+        <InputSelect @bind-Value="SelectedFeedbackEventId" @onchange="OnFeedbackEventChanged">
+            @foreach (var ev in CatalogEvents)
+            {
+                <option value="@ev.Id">@ev.Title (@ev.Date.ToString("dd.MM.yyyy"))</option>
+            }
+        </InputSelect>
+    </label>
+
+    <div class="feature-grid">
+        <div class="feature-card">
+            <h3>Комментарии</h3>
+
+            @if (Can(Permission.LeaveFeedback))
+            {
+                <div class="event-actions">
+                    <InputTextArea @bind-Value="CommentText" />
+                    <button class="btn btn-small" type="button" @onclick="AddComment">Добавить комментарий</button>
+                </div>
+            }
+
+            @if (CurrentComments.Count == 0)
+            {
+                <p class="meta">Комментариев пока нет.</p>
+            }
+            else
+            {
+                @foreach (var c in CurrentComments)
+                {
+                    <div class="report-card">
+                        <strong>@c.AuthorName</strong>
+                        <p>@c.Text</p>
+                        <p class="meta">@c.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</p>
+                        @if (Can(Permission.ModerateCommentsAndMedia))
+                        {
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ModerateComment(c.Id, !c.IsHidden)">
+                                @(c.IsHidden ? "Показать" : "Скрыть")
+                            </button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="feature-card">
+            <h3>Отзывы</h3>
+
+            @if (Can(Permission.LeaveFeedback))
+            {
+                <div class="event-actions">
+                    <InputNumber @bind-Value="ReviewRating" />
+                    <InputTextArea @bind-Value="ReviewText" />
+                    <button class="btn btn-small" type="button" @onclick="AddReview">Добавить отзыв</button>
+                </div>
+            }
+
+            @if (CurrentReviews.Count == 0)
+            {
+                <p class="meta">Отзывов пока нет.</p>
+            }
+            else
+            {
+                @foreach (var r in CurrentReviews)
+                {
+                    <div class="report-card">
+                        <strong>@r.AuthorName · @r.Rating/5</strong>
+                        <p>@r.Text</p>
+                        <p class="meta">@r.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</p>
+                        @if (Can(Permission.ModerateCommentsAndMedia))
+                        {
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ModerateReview(r.Id, !r.IsHidden)">
+                                @(r.IsHidden ? "Показать" : "Скрыть")
+                            </button>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
+    @if (Can(Permission.ReportContent))
+    {
+        <div class="feature-card">
+            <h3>Жалоба</h3>
+            <div class="filters-grid">
+                <label>
+                    Тип цели
+                    <InputText @bind-Value="ReportTargetType" placeholder="Событие/Комментарий/Пользователь" />
+                </label>
+                <label>
+                    ID цели
+                    <InputNumber @bind-Value="ReportTargetId" />
+                </label>
+                <label class="full-width">
+                    Причина
+                    <InputTextArea @bind-Value="ReportReason" />
+                </label>
+            </div>
+            <button class="btn btn-small" type="button" @onclick="CreateReport">Отправить жалобу</button>
+        </div>
+    }
+
+    <p class="form-message">@FeedbackMessage</p>
+</section>
+
+<section id="venues" class="container panel reveal">
+    <div class="section-head">
+        <h2>Площадки и карта</h2>
+        <p>Публичные площадки, кластеры, поиск рядом</p>
+    </div>
+
+    <div class="feature-grid">
+        <div class="feature-card">
+            <h3>Справочник площадок</h3>
+            <ul class="clean-list">
+                @foreach (var venue in PublicVenues)
+                {
+                    <li>@venue.Name · @venue.District · @(venue.IsAccessible ? "доступная" : "ограниченная")</li>
+                }
+            </ul>
+        </div>
+
+        <div class="feature-card">
+            <h3>Кластеры событий</h3>
+            <div class="chip-row">
+                @foreach (var cluster in MapClusters)
+                {
+                    <span class="chip">@cluster.District: @cluster.EventCount</span>
+                }
+            </div>
+
+            <h4>Рядом со мной</h4>
+            <div class="filters-grid">
+                <label>
+                    Широта
+                    <InputNumber @bind-Value="NearbyLatitude" />
+                </label>
+                <label>
+                    Долгота
+                    <InputNumber @bind-Value="NearbyLongitude" />
+                </label>
+                <label>
+                    Радиус (км)
+                    <InputNumber @bind-Value="NearbyRadiusKm" />
+                </label>
+            </div>
+            <button class="btn btn-ghost btn-small" type="button" @onclick="FindNearby">Найти рядом</button>
+            <p class="meta">@GeoHint</p>
+            @if (NearbyEvents.Count > 0)
+            {
+                <ul class="clean-list">
+                    @foreach (var ev in NearbyEvents)
+                    {
+                        <li>@ev.Title (@ev.Place)</li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+
+    <div class="map-layout">
+        <div class="event-links">
+            @if (CatalogEvents.Count == 0)
+            {
+                <p class="meta">Нет событий для карты.</p>
+            }
+            else
+            {
+                @foreach (var ev in CatalogEvents)
+                {
+                    <button class="map-link @(SelectedMapEvent?.Id == ev.Id ? "active" : string.Empty)"
+                            type="button"
+                            @onclick="() => SelectMapEvent(ev)">
+                        <strong>@ev.Title</strong>
+                        <span>@ev.Date.ToString("dd.MM.yyyy") · @ev.Time</span>
+                        <span>@ev.Place</span>
+                    </button>
+                }
+            }
+        </div>
+
+        <iframe class="map"
+                title="Карта событий"
+                src="@MapUrl"
+                loading="lazy">
+        </iframe>
+    </div>
+</section>
+
+@if (Can(Permission.ManageOwnEvents))
+{
+    <section id="organizer" class="container panel reveal">
+        <div class="section-head">
+            <h2>Кабинет организатора</h2>
+            <p>События, участники, рассылки, предложения площадок</p>
+        </div>
+
+        <EditForm Model="OrganizerDraft" OnValidSubmit="CreateDraftEvent" class="form organizer-form">
+            <DataAnnotationsValidator />
+
+            <label>
+                Название
+                <InputText @bind-Value="OrganizerDraft.Title" />
+                <ValidationMessage For="() => OrganizerDraft.Title" />
+            </label>
+
+            <label>
+                Категория
+                <InputText @bind-Value="OrganizerDraft.Category" />
+                <ValidationMessage For="() => OrganizerDraft.Category" />
+            </label>
+
+            <label class="full-width">
+                Краткое описание
+                <InputText @bind-Value="OrganizerDraft.ShortDescription" />
+                <ValidationMessage For="() => OrganizerDraft.ShortDescription" />
+            </label>
+
+            <label class="full-width">
+                Полное описание
+                <InputTextArea @bind-Value="OrganizerDraft.FullDescription" />
+                <ValidationMessage For="() => OrganizerDraft.FullDescription" />
+            </label>
+
+            <label>
+                Теги
+                <InputText @bind-Value="OrganizerDraft.TagsCsv" />
+                <ValidationMessage For="() => OrganizerDraft.TagsCsv" />
+            </label>
+
+            <label>
+                Район
+                <InputText @bind-Value="OrganizerDraft.District" />
+                <ValidationMessage For="() => OrganizerDraft.District" />
+            </label>
+
+            <label>
+                Формат
+                <InputSelect @bind-Value="OrganizerDraft.Format">
+                    @foreach (var format in Enum.GetValues<EventFormat>())
+                    {
+                        <option value="@format">@FormatLabel(format)</option>
+                    }
+                </InputSelect>
+            </label>
+
+            <label>
+                Возраст
+                <InputText @bind-Value="OrganizerDraft.AgeRestriction" />
+            </label>
+
+            <label>
+                Доступность
+                <InputText @bind-Value="OrganizerDraft.AccessibilityLabel" />
+            </label>
+
+            <label>
+                Площадка
+                <InputText @bind-Value="OrganizerDraft.Place" />
+            </label>
+
+            <label>
+                Дата
+                <InputDate @bind-Value="OrganizerDraft.Date" />
+            </label>
+
+            <label>
+                Время
+                <InputText @bind-Value="OrganizerDraft.Time" />
+            </label>
+
+            <label>
+                Лимит мест
+                <InputNumber @bind-Value="OrganizerDraft.Capacity" />
+            </label>
+
+            <label>
+                Лимит на пользователя
+                <InputNumber @bind-Value="OrganizerDraft.RegistrationLimitPerUser" />
+            </label>
+
+            <label>
+                Дедлайн регистрации
+                <InputDate @bind-Value="OrganizerDraft.RegistrationDeadline" />
+            </label>
+
+            <label>
+                Широта
+                <InputNumber @bind-Value="OrganizerDraft.Latitude" />
+            </label>
+
+            <label>
+                Долгота
+                <InputNumber @bind-Value="OrganizerDraft.Longitude" />
+            </label>
+
+            <label>
+                Контакты
+                <InputText @bind-Value="OrganizerDraft.ContactInfo" />
+            </label>
+
+            <label>
+                Ссылка
+                <InputText @bind-Value="OrganizerDraft.ExternalLink" />
+            </label>
+
+            <label>
+                Обложка (URL)
+                <InputText @bind-Value="OrganizerDraft.CoverImageUrl" />
+            </label>
+
+            <label class="full-width">
+                Правила участия
+                <InputTextArea @bind-Value="OrganizerDraft.ParticipationRules" />
+            </label>
+
+            <label class="full-width">
+                Политика отмены
+                <InputTextArea @bind-Value="OrganizerDraft.CancellationPolicy" />
+            </label>
+
+            <label class="full-width">
+                Политика данных
+                <InputTextArea @bind-Value="OrganizerDraft.DataPolicy" />
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.IsFree" />
+                <span>Бесплатное событие</span>
+            </label>
+
+            @if (!OrganizerDraft.IsFree)
+            {
+                <label>
+                    Цена
+                    <InputNumber @bind-Value="OrganizerDraft.Price" />
+                </label>
+            }
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.IsRecurring" />
+                <span>Повторяющееся событие</span>
+            </label>
+
+            @if (OrganizerDraft.IsRecurring)
+            {
+                <label>
+                    RRULE
+                    <InputText @bind-Value="OrganizerDraft.RecurrenceRule" placeholder="FREQ=WEEKLY;COUNT=4" />
+                </label>
+            }
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.AllowComments" />
+                <span>Разрешить комментарии</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.AllowReviews" />
+                <span>Разрешить отзывы</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.AllowGroupRegistration" />
+                <span>Разрешить групповую регистрацию</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.RequiresApproval" />
+                <span>Регистрация по заявке</span>
+            </label>
+
+            <label class="checkbox-row">
+                <InputCheckbox @bind-Value="OrganizerDraft.WaitlistEnabled" />
+                <span>Лист ожидания</span>
+            </label>
+
+            <button class="btn" type="submit">Создать черновик</button>
+        </EditForm>
+
+        <EditForm Model="AnnouncementForm" OnValidSubmit="SendAnnouncement" class="form">
+            <DataAnnotationsValidator />
+            <h3>Рассылка участникам</h3>
+
+            <label>
+                Событие
+                <InputSelect @bind-Value="AnnouncementForm.EventId">
+                    <option value="">Выберите событие</option>
+                    @foreach (var ev in OrganizerEvents)
+                    {
+                        <option value="@ev.Id">@ev.Title</option>
+                    }
+                </InputSelect>
+            </label>
+
+            <label>
+                Тема
+                <InputText @bind-Value="AnnouncementForm.Subject" />
+                <ValidationMessage For="() => AnnouncementForm.Subject" />
+            </label>
+
+            <label class="full-width">
+                Сообщение
+                <InputTextArea @bind-Value="AnnouncementForm.Message" />
+                <ValidationMessage For="() => AnnouncementForm.Message" />
+            </label>
+
+            <button class="btn" type="submit">Отправить рассылку</button>
+        </EditForm>
+
+        <div class="feature-card">
+            <h3>Предложить новую площадку</h3>
+            <div class="filters-grid">
+                <label>
+                    Название
+                    <InputText @bind-Value="VenueProposalForm.Name" />
+                </label>
+                <label>
+                    Адрес
+                    <InputText @bind-Value="VenueProposalForm.Address" />
+                </label>
+                <label>
+                    Район
+                    <InputText @bind-Value="VenueProposalForm.District" />
+                </label>
+                <label>
+                    Вместимость
+                    <InputNumber @bind-Value="VenueProposalForm.Capacity" />
+                </label>
+                <label>
+                    Широта
+                    <InputNumber @bind-Value="VenueProposalForm.Latitude" />
+                </label>
+                <label>
+                    Долгота
+                    <InputNumber @bind-Value="VenueProposalForm.Longitude" />
+                </label>
+                <label class="checkbox-row">
+                    <InputCheckbox @bind-Value="VenueProposalForm.IsAccessible" />
+                    <span>Доступная среда</span>
+                </label>
+            </div>
+            <button class="btn btn-small" type="button" @onclick="ProposeVenue">Отправить на модерацию</button>
+        </div>
+
+        <p class="form-message">@OrganizerMessage</p>
+
+        <div class="table-wrap">
+            <h3>Мои события</h3>
+            <table>
+                <thead>
+                <tr>
+                    <th>Название</th>
+                    <th>Дата</th>
+                    <th>Статус</th>
+                    <th>Места</th>
+                    <th>Действия</th>
+                </tr>
+                </thead>
+                <tbody>
+                @if (OrganizerEvents.Count == 0)
+                {
+                    <tr>
+                        <td colspan="5" class="meta">Событий пока нет.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var ev in OrganizerEvents)
+                    {
+                        <tr>
+                            <td>@ev.Title</td>
+                            <td>@ev.Date.ToString("dd.MM.yyyy")</td>
+                            <td>@EventStatusLabel(ev.Status)</td>
+                            <td>@SeatLabel(ev)</td>
+                            <td class="inline-actions">
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => SelectOrganizerEvent(ev.Id)">Участники</button>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => CloneEvent(ev.Id)">Клон</button>
+
+                                @if (ev.Status is EventStatus.Draft or EventStatus.Rejected)
+                                {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => SendToModeration(ev.Id)">На модерацию</button>
+                                }
+
+                                @if (ev.Status is EventStatus.Published or EventStatus.SubmittedForReview or EventStatus.Rescheduled)
+                                {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => CancelOrganizerEvent(ev.Id)">Отменить</button>
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => QuickReschedule(ev.Id)">Перенести +1д</button>
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => CompleteEvent(ev.Id)">Завершить</button>
+                                }
+
+                                @if (ev.Status is EventStatus.Completed)
+                                {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => ArchiveEvent(ev.Id)">В архив</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+
+        @if (SelectedOrganizerEventId.HasValue)
+        {
+            <div class="table-wrap">
+                <h3>Участники выбранного события</h3>
+                <div class="event-actions">
+                    @if (Can(Permission.ExportParticipants))
+                    {
+                        <button class="btn btn-ghost btn-small" type="button" @onclick="BuildParticipantExports">Подготовить CSV/XLSX</button>
+                    }
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(ExportCsvContent))
+                {
+                    <a class="btn btn-ghost btn-small" href="@ExportCsvHref" download="participants.csv">Скачать CSV</a>
+                    <a class="btn btn-ghost btn-small" href="@ExportSpreadsheetHref" download="participants.xls">Скачать XLSX (tabular)</a>
+                }
+
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Имя</th>
+                        <th>Email</th>
+                        <th>Группа</th>
+                        <th>Статус</th>
+                        <th>QR</th>
+                        <th>Управление</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @if (SelectedEventParticipants.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="meta">Пока нет регистраций.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var reg in SelectedEventParticipants)
+                        {
+                            <tr>
+                                <td>@reg.Name</td>
+                                <td>@reg.Email</td>
+                                <td>@reg.GroupSize</td>
+                                <td>@RegistrationStatusLabel(reg.Status)</td>
+                                <td><code>@reg.QrToken</code></td>
+                                <td class="inline-actions">
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => UpdateParticipantStatus(reg.Id, RegistrationStatus.Confirmed)">Подтв.</button>
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => UpdateParticipantStatus(reg.Id, RegistrationStatus.Rejected)">Отклонить</button>
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => UpdateParticipantStatus(reg.Id, RegistrationStatus.Attended)">Чек-ин</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@if (Can(Permission.ModerateEvents))
+{
+    <section class="container panel reveal">
+        <div class="section-head">
+            <h2>Админка</h2>
+            <p>Модерация, жалобы, роли, справочники, блокировки, настройки, аудит, аналитика</p>
+        </div>
+
+        <div class="admin-grid">
+            <div class="feature-card">
+                <h3>Очередь модерации событий</h3>
+                <label>
+                    Комментарий решения
+                    <InputTextArea @bind-Value="AdminDecisionNote" />
+                </label>
+
+                @if (ModerationQueue.Count == 0)
+                {
+                    <p class="meta">Очередь пуста.</p>
+                }
+                else
+                {
+                    @foreach (var ev in ModerationQueue)
+                    {
+                        <div class="report-card">
+                            <strong>@ev.Title</strong>
+                            <p class="meta">Организатор: @ev.OrganizerName</p>
+                            <p class="meta">@ev.Date.ToString("dd.MM.yyyy") @ev.Time</p>
+                            <div class="event-actions">
+                                <button class="btn btn-small" type="button" @onclick="() => ApproveEvent(ev.Id)">Approve</button>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => RejectEvent(ev.Id)">Reject</button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="feature-card">
+                <h3>Жалобы</h3>
+                @if (Reports.Count == 0)
+                {
+                    <p class="meta">Жалоб нет.</p>
+                }
+                else
+                {
+                    @foreach (var report in Reports)
+                    {
+                        <div class="report-card">
+                            <strong>#@report.Id · @report.TargetType (@report.TargetId)</strong>
+                            <p>@report.Reason</p>
+                            <p class="meta">@ReportStatusLabel(report.Status)</p>
+                            <div class="event-actions">
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetReportStatus(report.Id, ReportStatus.InProgress)">В работу</button>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetReportStatus(report.Id, ReportStatus.Resolved)">Закрыть</button>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetReportStatus(report.Id, ReportStatus.Rejected)">Отклонить</button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="feature-grid">
+            <div class="feature-card">
+                <h3>Пользователи и роли</h3>
+                <div class="filters-grid">
+                    <label>
+                        Email пользователя
+                        <InputText @bind-Value="AdminTargetEmail" />
+                    </label>
+                    <label>
+                        Роль
+                        <InputSelect @bind-Value="AdminAssignedRole">
+                            @foreach (var role in Enum.GetValues<AppRole>())
+                            {
+                                <option value="@role">@RoleLabel(role)</option>
+                            }
+                        </InputSelect>
+                    </label>
+                </div>
+                <div class="event-actions">
+                    <button class="btn btn-small" type="button" @onclick="AssignRole">Назначить роль</button>
+                </div>
+
+                <h4>Блокировки</h4>
+                <div class="filters-grid">
+                    <label>
+                        Дней блокировки (0 = бессрочно)
+                        <InputNumber @bind-Value="AdminBlockDays" />
+                    </label>
+                    <label>
+                        Причина
+                        <InputText @bind-Value="AdminBlockReason" />
+                    </label>
+                </div>
+                <div class="event-actions">
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="BlockUser">Заблокировать</button>
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="UnblockUser">Разблокировать</button>
+                </div>
+
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                        <tr>
+                            <th>Имя</th>
+                            <th>Email</th>
+                            <th>Роль</th>
+                            <th>Блок</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var user in Users)
+                        {
+                            <tr>
+                                <td>@user.Name</td>
+                                <td>@user.Email</td>
+                                <td>@RoleLabel(user.Role)</td>
+                                <td>@(user.IsBlocked ? "Да" : "Нет")</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="feature-card">
+                <h3>Справочники и площадки</h3>
+                <div class="filters-grid">
+                    <label>
+                        Новая категория
+                        <InputText @bind-Value="NewCategory" />
+                    </label>
+                    <label>
+                        Новый тег
+                        <InputText @bind-Value="NewTag" />
+                    </label>
+                    <label>
+                        Новый район
+                        <InputText @bind-Value="NewDistrict" />
+                    </label>
+                </div>
+                <div class="event-actions">
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="AddCategory">+Категория</button>
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="AddTag">+Тег</button>
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="AddDistrict">+Район</button>
+                </div>
+
+                <h4>Новая площадка</h4>
+                <div class="filters-grid">
+                    <label>
+                        Название
+                        <InputText @bind-Value="AdminNewVenue.Name" />
+                    </label>
+                    <label>
+                        Адрес
+                        <InputText @bind-Value="AdminNewVenue.Address" />
+                    </label>
+                    <label>
+                        Район
+                        <InputText @bind-Value="AdminNewVenue.District" />
+                    </label>
+                    <label>
+                        Вместимость
+                        <InputNumber @bind-Value="AdminNewVenue.Capacity" />
+                    </label>
+                    <label>
+                        Широта
+                        <InputNumber @bind-Value="AdminNewVenue.Latitude" />
+                    </label>
+                    <label>
+                        Долгота
+                        <InputNumber @bind-Value="AdminNewVenue.Longitude" />
+                    </label>
+                </div>
+                <label class="checkbox-row">
+                    <InputCheckbox @bind-Value="AdminNewVenue.IsAccessible" />
+                    <span>Доступная среда</span>
+                </label>
+                <div class="event-actions">
+                    <button class="btn btn-small" type="button" @onclick="AddVenue">Добавить площадку</button>
+                </div>
+
+                <h4>Предложенные площадки</h4>
+                @foreach (var proposal in VenueProposals)
+                {
+                    <div class="report-card">
+                        <strong>@proposal.Name</strong>
+                        <p class="meta">@proposal.Address · @proposal.District</p>
+                        <p class="meta">Статус: @VenueProposalStatusLabel(proposal.Status)</p>
+                        @if (proposal.Status == VenueProposalStatus.Pending)
+                        {
+                            <div class="event-actions">
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => ApproveVenueProposal(proposal.Id)">Одобрить</button>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => RejectVenueProposal(proposal.Id)">Отклонить</button>
+                            </div>
+                        }
+                    </div>
+                }
+
+                <h4>Видимость площадок</h4>
+                @foreach (var venue in AllVenuesForAdmin)
+                {
+                    <div class="report-card">
+                        <strong>@venue.Name</strong>
+                        <p class="meta">Публичная: @(venue.IsPublic ? "Да" : "Нет")</p>
+                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => ToggleVenueVisibility(venue.Id)">Переключить</button>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="feature-grid">
+            <div class="feature-card">
+                <h3>Системные настройки</h3>
+                <EditForm Model="SystemSettings" OnValidSubmit="SaveSystemSettings" class="form">
+                    <label>
+                        Лимит загрузки файлов (MB)
+                        <InputNumber @bind-Value="SystemSettings.MaxFileUploadMb" />
+                    </label>
+                    <label>
+                        Антиспам: комментов/час
+                        <InputNumber @bind-Value="SystemSettings.AntiSpamMaxCommentsPerHour" />
+                    </label>
+                    <label class="checkbox-row">
+                        <InputCheckbox @bind-Value="SystemSettings.AllowScheduledPublishing" />
+                        <span>Разрешить плановую публикацию</span>
+                    </label>
+                    <label class="full-width">
+                        Шаблон одобрения
+                        <InputTextArea @bind-Value="SystemSettings.EventApprovedTemplate" />
+                    </label>
+                    <label class="full-width">
+                        Шаблон отклонения
+                        <InputTextArea @bind-Value="SystemSettings.EventRejectedTemplate" />
+                    </label>
+                    <label class="full-width">
+                        Шаблон переноса
+                        <InputTextArea @bind-Value="SystemSettings.EventRescheduledTemplate" />
+                    </label>
+                    <label class="full-width">
+                        Шаблон отмены
+                        <InputTextArea @bind-Value="SystemSettings.EventCancelledTemplate" />
+                    </label>
+                    <button class="btn" type="submit">Сохранить настройки</button>
+                </EditForm>
+            </div>
+
+            <div class="feature-card">
+                <h3>Аналитика и аудит</h3>
+                @if (Can(Permission.ViewAnalytics))
+                {
+                    <div class="metrics-grid">
+                        <div class="metric-card"><strong>@Metrics.TotalEvents</strong><span>Событий</span></div>
+                        <div class="metric-card"><strong>@Metrics.PublishedEvents</strong><span>Опубликовано</span></div>
+                        <div class="metric-card"><strong>@Metrics.PendingModerationEvents</strong><span>На модерации</span></div>
+                        <div class="metric-card"><strong>@Metrics.TotalRegistrations</strong><span>Регистраций</span></div>
+                        <div class="metric-card"><strong>@Metrics.WaitingListRegistrations</strong><span>Лист ожидания</span></div>
+                        <div class="metric-card"><strong>@Metrics.OpenReports</strong><span>Открытых жалоб</span></div>
+                    </div>
+                }
+
+                @if (Can(Permission.ViewAuditLog))
+                {
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                            <tr>
+                                <th>Дата</th>
+                                <th>Актор</th>
+                                <th>Действие</th>
+                                <th>Сущность</th>
+                                <th>Детали</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var log in AuditLog)
+                            {
+                                <tr>
+                                    <td>@log.CreatedAtUtc.ToString("MM-dd HH:mm")</td>
+                                    <td>@log.ActorEmail</td>
+                                    <td>@log.Action</td>
+                                    <td>@log.EntityType#@log.EntityId</td>
+                                    <td>@log.Details</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <p class="form-message">@AdminMessage</p>
+    </section>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo RuCulture = new("ru-RU");
+    private static readonly IReadOnlyList<string> WeekDays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+    private UserAccount? CurrentUser { get; set; }
+
+    private LoginFormModel LoginForm { get; set; } = new();
+    private RegisterUserFormModel RegisterForm { get; set; } = new();
+    private string AuthMessage { get; set; } = string.Empty;
+
+    private CatalogFilterModel CatalogFilter { get; set; } = new();
+    private RegistrationFormModel RegistrationForm { get; set; } = new();
+    private OrganizerEventDraftFormModel OrganizerDraft { get; set; } = new();
+    private EventAnnouncementFormModel AnnouncementForm { get; set; } = new();
+    private VenueProposal VenueProposalForm { get; set; } = new();
+
+    private UserNotificationSettings NotificationSettings { get; set; } = new();
+
+    private string RegistrationMessage { get; set; } = string.Empty;
+    private string OrganizerMessage { get; set; } = string.Empty;
+    private string AdminMessage { get; set; } = string.Empty;
+    private string NotificationMessage { get; set; } = string.Empty;
+    private string FeedbackMessage { get; set; } = string.Empty;
+    private string GeoHint { get; set; } = string.Empty;
+
+    private string CommentText { get; set; } = string.Empty;
+    private string ReviewText { get; set; } = string.Empty;
+    private int ReviewRating { get; set; } = 5;
+
+    private string ReportTargetType { get; set; } = "Событие";
+    private int ReportTargetId { get; set; }
+    private string ReportReason { get; set; } = string.Empty;
+
+    private string AdminDecisionNote { get; set; } = string.Empty;
+    private string AdminTargetEmail { get; set; } = string.Empty;
+    private AppRole AdminAssignedRole { get; set; } = AppRole.User;
+    private int AdminBlockDays { get; set; } = 7;
+    private string AdminBlockReason { get; set; } = "Нарушение правил";
+
+    private string NewCategory { get; set; } = string.Empty;
+    private string NewTag { get; set; } = string.Empty;
+    private string NewDistrict { get; set; } = string.Empty;
+
+    private Venue AdminNewVenue { get; set; } = new();
+    private SystemSettingsModel SystemSettings { get; set; } = new();
+
+    private DateOnly CurrentMonthDate { get; set; }
+    private DateOnly SelectedDate { get; set; }
+
+    private CalendarViewMode CalendarView { get; set; } = CalendarViewMode.Month;
+    private CityEvent? SelectedMapEvent { get; set; }
+
+    private int SelectedFeedbackEventId { get; set; }
+
+    private double NearbyLatitude { get; set; } = 55.7558;
+    private double NearbyLongitude { get; set; } = 37.6173;
+    private double NearbyRadiusKm { get; set; } = 3;
+
+    private IReadOnlyList<CityEvent> CatalogEvents { get; set; } = [];
+    private IReadOnlyList<CityEvent> NearbyEvents { get; set; } = [];
+    private IReadOnlyList<CityEvent> OrganizerEvents { get; set; } = [];
+    private IReadOnlyList<CityEvent> ModerationQueue { get; set; } = [];
+    private IReadOnlyList<CityEvent> FavoriteEvents { get; set; } = [];
+
+    private IReadOnlyList<ParticipantRegistration> MyRegistrations { get; set; } = [];
+    private IReadOnlyList<ParticipantRegistration> SelectedEventParticipants { get; set; } = [];
+
+    private IReadOnlyList<EventComment> CurrentComments { get; set; } = [];
+    private IReadOnlyList<EventReview> CurrentReviews { get; set; } = [];
+
+    private IReadOnlyList<UserNotification> Notifications { get; set; } = [];
+
+    private IReadOnlyList<ContentReport> Reports { get; set; } = [];
+    private IReadOnlyList<VenueProposal> VenueProposals { get; set; } = [];
+    private IReadOnlyList<UserAccount> Users { get; set; } = [];
+    private IReadOnlyList<Venue> PublicVenues { get; set; } = [];
+    private IReadOnlyList<Venue> AllVenuesForAdmin { get; set; } = [];
+    private IReadOnlyList<MapClusterInfo> MapClusters { get; set; } = [];
+
+    private IReadOnlyList<string> CategoryOptions { get; set; } = ["Все"];
+    private IReadOnlyList<string> TagOptions { get; set; } = ["Все"];
+    private IReadOnlyList<string> DistrictOptions { get; set; } = ["Все"];
+
+    private HashSet<int> FavoriteEventIds { get; set; } = [];
+    private HashSet<string> CategorySubscriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    private int? SelectedOrganizerEventId { get; set; }
+
+    private DashboardMetrics Metrics { get; set; } = new();
+    private IReadOnlyList<AuditLogEntry> AuditLog { get; set; } = [];
+
+    private string ExportCsvContent { get; set; } = string.Empty;
+    private string ExportSpreadsheetContent { get; set; } = string.Empty;
+    private string CalendarIcsContent { get; set; } = string.Empty;
+
+    private AppRole CurrentRole => CurrentUser?.Role ?? AppRole.Guest;
+    private string CurrentEmail => CurrentUser?.Email ?? string.Empty;
+    private string CurrentName => CurrentUser?.Name ?? "Гость";
+
+    private IReadOnlyCollection<Permission> ActivePermissions => Rbac.GetPermissions(CurrentRole);
+
+    private int LeadingEmptyCells
+    {
+        get
+        {
+            var firstDayOfMonth = new DateOnly(CurrentMonthDate.Year, CurrentMonthDate.Month, 1);
+            return ((int)firstDayOfMonth.DayOfWeek + 6) % 7;
+        }
+    }
+
+    private IEnumerable<DateOnly> CalendarDays
+    {
+        get
+        {
+            var daysInMonth = DateTime.DaysInMonth(CurrentMonthDate.Year, CurrentMonthDate.Month);
+            for (var day = 1; day <= daysInMonth; day++)
+            {
+                yield return new DateOnly(CurrentMonthDate.Year, CurrentMonthDate.Month, day);
+            }
+        }
+    }
+
+    private DateOnly WeekStart
+    {
+        get
+        {
+            var delta = ((int)SelectedDate.DayOfWeek + 6) % 7;
+            return SelectedDate.AddDays(-delta);
+        }
+    }
+
+    private IReadOnlyList<CityEvent> EventsForSelectedDate =>
+        CatalogEvents.Where(x => x.Date == SelectedDate).ToList();
+
+    private IReadOnlyList<CityEvent> EventsForSelectedWeek =>
+        CatalogEvents
+            .Where(x => x.Date >= WeekStart && x.Date <= WeekStart.AddDays(6))
+            .OrderBy(x => x.Date)
+            .ThenBy(x => x.Time)
+            .ToList();
+
+    private IReadOnlyList<CityEvent> DisplayEvents => CalendarView switch
+    {
+        CalendarViewMode.Month => EventsForSelectedDate,
+        CalendarViewMode.Week => EventsForSelectedWeek,
+        CalendarViewMode.Day => EventsForSelectedDate,
+        CalendarViewMode.List => CatalogEvents,
+        _ => CatalogEvents
+    };
+
+    private IReadOnlyList<CityEvent> RegistrationCandidates =>
+        CatalogEvents
+            .Where(x => x.Status == EventStatus.Published)
+            .Where(x => x.RegistrationDeadline >= DateOnly.FromDateTime(DateTime.UtcNow))
+            .OrderBy(x => x.Date)
+            .ThenBy(x => x.Time)
+            .ToList();
+
+    private string CurrentMonthLabel =>
+        CurrentMonthDate.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", RuCulture);
+
+    private string CalendarCaption => CalendarView switch
+    {
+        CalendarViewMode.Month => $"События на {SelectedDate.ToString("dd MMMM yyyy", RuCulture)}",
+        CalendarViewMode.Week => $"События недели {WeekStart:dd.MM} - {WeekStart.AddDays(6):dd.MM}",
+        CalendarViewMode.Day => $"События дня {SelectedDate:dd.MM.yyyy}",
+        CalendarViewMode.List => "Список событий",
+        _ => "События"
+    };
+
+    private string MapUrl
+    {
+        get
+        {
+            if (SelectedMapEvent is null)
+            {
+                return "https://www.openstreetmap.org/export/embed.html?bbox=37.45%2C55.67%2C37.80%2C55.83&layer=mapnik&marker=55.75%2C37.61";
+            }
+
+            var lat = SelectedMapEvent.Latitude;
+            var lon = SelectedMapEvent.Longitude;
+            var latDiff = 0.03;
+            var lonDiff = 0.06;
+
+            var bbox = string.Create(
+                provider: System.Globalization.CultureInfo.InvariantCulture,
+                $"{lon - lonDiff:F5}%2C{lat - latDiff:F5}%2C{lon + lonDiff:F5}%2C{lat + latDiff:F5}");
+
+            var marker = string.Create(
+                provider: System.Globalization.CultureInfo.InvariantCulture,
+                $"{lat:F5}%2C{lon:F5}");
+
+            return $"https://www.openstreetmap.org/export/embed.html?bbox={bbox}&layer=mapnik&marker={marker}";
+        }
+    }
+
+    private string ExportCsvHref => $"data:text/csv;charset=utf-8,{Uri.EscapeDataString(ExportCsvContent)}";
+    private string ExportSpreadsheetHref => $"data:application/vnd.ms-excel;charset=utf-8,{Uri.EscapeDataString(ExportSpreadsheetContent)}";
+    private string CalendarIcsHref => $"data:text/calendar;charset=utf-8,{Uri.EscapeDataString(CalendarIcsContent)}";
+
+    protected override void OnInitialized()
+    {
+        RefreshData();
+    }
+
+    private bool Can(Permission permission) => Rbac.HasPermission(CurrentRole, permission);
+
+    private void RefreshData()
+    {
+        CategoryOptions = ["Все", .. EventsService.GetAllCategories()];
+        TagOptions = ["Все", .. EventsService.GetAllTags()];
+        DistrictOptions = ["Все", .. EventsService.GetAllDistricts()];
+
+        CatalogEvents = EventsService.GetCatalogEvents(CatalogFilter, CurrentRole, CurrentEmail);
+        PublicVenues = EventsService.GetVenues(includeHidden: false, CurrentRole);
+        MapClusters = EventsService.GetMapClusters(CatalogFilter, CurrentRole, CurrentEmail);
+
+        if (CatalogEvents.Count > 0)
+        {
+            if (SelectedDate == default)
+            {
+                SelectedDate = CatalogEvents[0].Date;
+                CurrentMonthDate = new DateOnly(SelectedDate.Year, SelectedDate.Month, 1);
+            }
+
+            if (!CatalogEvents.Any(x => x.Date == SelectedDate))
+            {
+                SelectedDate = CatalogEvents[0].Date;
+                CurrentMonthDate = new DateOnly(SelectedDate.Year, SelectedDate.Month, 1);
+            }
+
+            if (SelectedMapEvent is null || CatalogEvents.All(x => x.Id != SelectedMapEvent.Id))
+            {
+                SelectedMapEvent = CatalogEvents[0];
+            }
+
+            if (SelectedFeedbackEventId == 0 || CatalogEvents.All(x => x.Id != SelectedFeedbackEventId))
+            {
+                SelectedFeedbackEventId = CatalogEvents[0].Id;
+            }
+        }
+        else
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            SelectedDate = today;
+            CurrentMonthDate = new DateOnly(today.Year, today.Month, 1);
+            SelectedMapEvent = null;
+            SelectedFeedbackEventId = 0;
+        }
+
+        NearbyEvents = [];
+
+        MyRegistrations = Can(Permission.ManageOwnRegistrations)
+            ? EventsService.GetRegistrationsForUser(CurrentEmail)
+            : [];
+
+        FavoriteEventIds = Can(Permission.ManageFavorites)
+            ? [.. EventsService.GetFavoriteEventIds(CurrentEmail)]
+            : [];
+
+        FavoriteEvents = Can(Permission.ManageFavorites)
+            ? EventsService.GetFavoriteEvents(CurrentEmail)
+            : [];
+
+        CategorySubscriptions = Can(Permission.ManageSubscriptions)
+            ? [.. EventsService.GetCategorySubscriptions(CurrentEmail)]
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        NotificationSettings = Can(Permission.ManageNotificationSettings)
+            ? EventsService.GetNotificationSettings(CurrentEmail)
+            : new UserNotificationSettings();
+
+        Notifications = Can(Permission.ManageNotificationSettings)
+            ? EventsService.GetNotificationsForUser(CurrentEmail)
+            : [];
+
+        OrganizerEvents = Can(Permission.ManageOwnEvents)
+            ? EventsService.GetEventsForOrganizer(CurrentEmail)
+            : [];
+
+        if (SelectedOrganizerEventId.HasValue)
+        {
+            var exists = OrganizerEvents.Any(x => x.Id == SelectedOrganizerEventId.Value);
+            if (!exists)
+            {
+                SelectedOrganizerEventId = null;
+                SelectedEventParticipants = [];
+            }
+            else
+            {
+                SelectedEventParticipants = EventsService.GetRegistrationsForEvent(SelectedOrganizerEventId.Value);
+            }
+        }
+
+        ModerationQueue = Can(Permission.ModerateEvents)
+            ? EventsService.GetModerationQueue()
+            : [];
+
+        Reports = Can(Permission.ModerateReports)
+            ? EventsService.GetReports()
+            : [];
+
+        Users = Can(Permission.AssignRoles)
+            ? EventsService.GetUsers()
+            : [];
+
+        VenueProposals = Can(Permission.ManageVenuesDirectory)
+            ? EventsService.GetVenueProposals()
+            : [];
+
+        AllVenuesForAdmin = Can(Permission.ManageVenuesDirectory)
+            ? EventsService.GetVenues(includeHidden: true, CurrentRole)
+            : [];
+
+        Metrics = Can(Permission.ViewAnalytics)
+            ? EventsService.GetDashboardMetrics()
+            : new DashboardMetrics();
+
+        AuditLog = Can(Permission.ViewAuditLog)
+            ? EventsService.GetAuditLog(120)
+            : [];
+
+        SystemSettings = Can(Permission.ManageSystemSettings)
+            ? EventsService.GetSystemSettings()
+            : new SystemSettingsModel();
+
+        LoadFeedbackContent();
+
+        RegistrationForm.Name = CurrentName;
+        RegistrationForm.Email = CurrentEmail;
+        RegistrationForm.GroupSize = Math.Max(RegistrationForm.GroupSize, 1);
+    }
+
+    private void Register()
+    {
+        var result = EventsService.RegisterAccount(RegisterForm);
+        AuthMessage = result.Message;
+
+        if (!result.Success || result.User is null)
+        {
+            return;
+        }
+
+        CurrentUser = result.User;
+        RegisterForm = new RegisterUserFormModel();
+        RefreshData();
+    }
+
+    private void Login()
+    {
+        var result = EventsService.Login(LoginForm);
+        AuthMessage = result.Message;
+
+        if (!result.Success || result.User is null)
+        {
+            return;
+        }
+
+        CurrentUser = result.User;
+        LoginForm = new LoginFormModel();
+        RefreshData();
+    }
+
+    private void Logout()
+    {
+        CurrentUser = null;
+        AuthMessage = "Вы вышли из системы.";
+
+        RegistrationMessage = string.Empty;
+        OrganizerMessage = string.Empty;
+        AdminMessage = string.Empty;
+        NotificationMessage = string.Empty;
+        FeedbackMessage = string.Empty;
+
+        RefreshData();
+    }
+
+    private void ApplyFilters() => RefreshData();
+
+    private void ResetFilters()
+    {
+        CatalogFilter = new CatalogFilterModel();
+        RefreshData();
+    }
+
+    private void BuildCalendarIcs()
+    {
+        CalendarIcsContent = EventsService.BuildCalendarIcs(CatalogFilter, CurrentRole, CurrentEmail);
+    }
+
+    private void PrevMonth() => CurrentMonthDate = CurrentMonthDate.AddMonths(-1);
+    private void NextMonth() => CurrentMonthDate = CurrentMonthDate.AddMonths(1);
+    private void SetView(CalendarViewMode mode) => CalendarView = mode;
+
+    private void SelectDate(DateOnly date)
+    {
+        SelectedDate = date;
+        var mapCandidate = CatalogEvents.FirstOrDefault(x => x.Date == date);
+        if (mapCandidate is not null)
+        {
+            SelectedMapEvent = mapCandidate;
+        }
+    }
+
+    private void SelectMapEvent(CityEvent cityEvent)
+    {
+        SelectedMapEvent = cityEvent;
+        SelectedDate = cityEvent.Date;
+        CurrentMonthDate = new DateOnly(cityEvent.Date.Year, cityEvent.Date.Month, 1);
+    }
+
+    private void FindNearby()
+    {
+        NearbyEvents = EventsService.GetNearbyEvents(
+            NearbyLatitude,
+            NearbyLongitude,
+            Math.Max(0.2, NearbyRadiusKm),
+            CatalogFilter,
+            CurrentRole,
+            CurrentEmail);
+
+        GeoHint = NearbyEvents.Count == 0
+            ? "Рядом по текущим фильтрам событий не найдено."
+            : $"Найдено {NearbyEvents.Count} событий в радиусе {NearbyRadiusKm:0.0} км.";
+    }
+
+    private void PrepareRegistration(int eventId)
+    {
+        RegistrationForm.EventId = eventId;
+        RegistrationForm.Name = CurrentName;
+        RegistrationForm.Email = CurrentEmail;
+        RegistrationMessage = "Событие выбрано для регистрации.";
+    }
+
+    private void RegisterOnEvent()
+    {
+        if (!Can(Permission.RegisterForEvent))
+        {
+            RegistrationMessage = "Регистрация доступна только авторизованным пользователям.";
+            return;
+        }
+
+        RegistrationForm.Email = CurrentEmail;
+        RegistrationForm.Name = CurrentName;
+
+        var result = EventsService.RegisterForEvent(RegistrationForm);
+        RegistrationMessage = result.Message;
+
+        if (result.Success)
+        {
+            RegistrationForm = new RegistrationFormModel
+            {
+                Name = CurrentName,
+                Email = CurrentEmail,
+                GroupSize = 1
+            };
+        }
+
+        RefreshData();
+    }
+
+    private void CancelRegistration(int registrationId)
+    {
+        var result = EventsService.CancelMyRegistration(registrationId, CurrentEmail);
+        RegistrationMessage = result.Message;
+        RefreshData();
+    }
+
+    private void ToggleFavorite(int eventId)
+    {
+        EventsService.ToggleFavorite(CurrentEmail, eventId);
+        RefreshData();
+    }
+
+    private void ToggleCategorySubscription(string category)
+    {
+        EventsService.ToggleCategorySubscription(CurrentEmail, category);
+        RefreshData();
+    }
+
+    private void SaveNotificationSettings()
+    {
+        var result = EventsService.SaveNotificationSettings(CurrentEmail, NotificationSettings);
+        NotificationMessage = result.Message;
+        RefreshData();
+    }
+
+    private void MarkRead(int notificationId)
+    {
+        EventsService.MarkNotificationRead(notificationId, CurrentEmail);
+        RefreshData();
+    }
+
+    private void SetInteractionEvent(int eventId)
+    {
+        SelectedFeedbackEventId = eventId;
+        LoadFeedbackContent();
+    }
+
+    private void OnFeedbackEventChanged(ChangeEventArgs _)
+    {
+        LoadFeedbackContent();
+    }
+
+    private void LoadFeedbackContent()
+    {
+        if (SelectedFeedbackEventId <= 0)
+        {
+            CurrentComments = [];
+            CurrentReviews = [];
+            return;
+        }
+
+        var includeHidden = Can(Permission.ModerateCommentsAndMedia);
+        CurrentComments = EventsService.GetCommentsForEvent(SelectedFeedbackEventId, includeHidden);
+        CurrentReviews = EventsService.GetReviewsForEvent(SelectedFeedbackEventId, includeHidden);
+    }
+
+    private void AddComment()
+    {
+        if (!Can(Permission.LeaveFeedback))
+        {
+            FeedbackMessage = "Для комментариев нужен аккаунт.";
+            return;
+        }
+
+        var result = EventsService.AddComment(SelectedFeedbackEventId, CurrentEmail, CurrentName, CommentText);
+        FeedbackMessage = result.Message;
+
+        if (result.Success)
+        {
+            CommentText = string.Empty;
+        }
+
+        RefreshData();
+    }
+
+    private void AddReview()
+    {
+        if (!Can(Permission.LeaveFeedback))
+        {
+            FeedbackMessage = "Для отзывов нужен аккаунт.";
+            return;
+        }
+
+        var result = EventsService.AddReview(SelectedFeedbackEventId, CurrentEmail, CurrentName, ReviewRating, ReviewText);
+        FeedbackMessage = result.Message;
+
+        if (result.Success)
+        {
+            ReviewText = string.Empty;
+            ReviewRating = 5;
+        }
+
+        RefreshData();
+    }
+
+    private void CreateReport()
+    {
+        if (!Can(Permission.ReportContent))
+        {
+            FeedbackMessage = "Требуется аккаунт для отправки жалоб.";
+            return;
+        }
+
+        var result = EventsService.CreateReport(CurrentEmail, ReportTargetType, ReportTargetId, ReportReason);
+        FeedbackMessage = result.Message;
+
+        if (result.Success)
+        {
+            ReportReason = string.Empty;
+        }
+
+        RefreshData();
+    }
+
+    private void ModerateComment(int commentId, bool hide)
+    {
+        var result = EventsService.ModerateComment(commentId, hide, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void ModerateReview(int reviewId, bool hide)
+    {
+        var result = EventsService.ModerateReview(reviewId, hide, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void CreateDraftEvent()
+    {
+        var result = EventsService.CreateEventDraft(OrganizerDraft, CurrentEmail, CurrentName);
+        OrganizerMessage = result.Message;
+
+        if (result.Success)
+        {
+            OrganizerDraft = new OrganizerEventDraftFormModel
+            {
+                IsFree = true,
+                AllowComments = true,
+                AllowReviews = true,
+                AllowGroupRegistration = true,
+                WaitlistEnabled = true
+            };
+        }
+
+        RefreshData();
+    }
+
+    private void SendToModeration(int eventId)
+    {
+        var result = EventsService.SubmitEventForModeration(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void CancelOrganizerEvent(int eventId)
+    {
+        var result = EventsService.CancelEventByOrganizer(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void CompleteEvent(int eventId)
+    {
+        var result = EventsService.CompleteEvent(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void ArchiveEvent(int eventId)
+    {
+        var result = EventsService.ArchiveEvent(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void QuickReschedule(int eventId)
+    {
+        var ev = OrganizerEvents.FirstOrDefault(x => x.Id == eventId);
+        if (ev is null)
+        {
+            OrganizerMessage = "Событие не найдено.";
+            return;
+        }
+
+        var result = EventsService.RescheduleEvent(eventId, CurrentEmail, ev.Date.AddDays(1), ev.Time, "Перенос организатором на +1 день");
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void CloneEvent(int eventId)
+    {
+        var result = EventsService.CloneEvent(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void SelectOrganizerEvent(int eventId)
+    {
+        SelectedOrganizerEventId = eventId;
+        SelectedEventParticipants = EventsService.GetRegistrationsForEvent(eventId);
+    }
+
+    private void UpdateParticipantStatus(int registrationId, RegistrationStatus status)
+    {
+        var result = EventsService.UpdateRegistrationStatusByOrganizer(registrationId, CurrentEmail, status);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void BuildParticipantExports()
+    {
+        if (!SelectedOrganizerEventId.HasValue)
+        {
+            return;
+        }
+
+        ExportCsvContent = EventsService.BuildParticipantsCsv(SelectedOrganizerEventId.Value, CurrentEmail);
+        ExportSpreadsheetContent = EventsService.BuildParticipantsSpreadsheetText(SelectedOrganizerEventId.Value, CurrentEmail);
+    }
+
+    private void SendAnnouncement()
+    {
+        var result = EventsService.SendAnnouncementToParticipants(AnnouncementForm, CurrentEmail);
+        OrganizerMessage = result.Message;
+
+        if (result.Success)
+        {
+            AnnouncementForm = new EventAnnouncementFormModel();
+        }
+
+        RefreshData();
+    }
+
+    private void ProposeVenue()
+    {
+        var proposal = new VenueProposal
+        {
+            Name = VenueProposalForm.Name,
+            Address = VenueProposalForm.Address,
+            District = VenueProposalForm.District,
+            Capacity = VenueProposalForm.Capacity,
+            IsAccessible = VenueProposalForm.IsAccessible,
+            Latitude = VenueProposalForm.Latitude,
+            Longitude = VenueProposalForm.Longitude
+        };
+
+        var result = EventsService.ProposeVenue(proposal, CurrentEmail);
+        OrganizerMessage = result.Message;
+
+        if (result.Success)
+        {
+            VenueProposalForm = new VenueProposal();
+        }
+
+        RefreshData();
+    }
+
+    private void ApproveEvent(int eventId)
+    {
+        var result = EventsService.ApproveEvent(eventId, AdminDecisionNote, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void RejectEvent(int eventId)
+    {
+        var result = EventsService.RejectEvent(eventId, AdminDecisionNote, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void SetReportStatus(int reportId, ReportStatus status)
+    {
+        var result = EventsService.SetReportStatus(reportId, status, CurrentEmail, AdminDecisionNote);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void AssignRole()
+    {
+        var result = EventsService.AssignRole(CurrentEmail, AdminTargetEmail, AdminAssignedRole);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void BlockUser()
+    {
+        var result = EventsService.BlockUser(CurrentEmail, AdminTargetEmail, AdminBlockDays, AdminBlockReason);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void UnblockUser()
+    {
+        var result = EventsService.UnblockUser(CurrentEmail, AdminTargetEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void AddCategory()
+    {
+        var result = EventsService.AddCategory(CurrentEmail, NewCategory);
+        AdminMessage = result.Message;
+
+        if (result.Success)
+        {
+            NewCategory = string.Empty;
+        }
+
+        RefreshData();
+    }
+
+    private void AddTag()
+    {
+        var result = EventsService.AddTag(CurrentEmail, NewTag);
+        AdminMessage = result.Message;
+
+        if (result.Success)
+        {
+            NewTag = string.Empty;
+        }
+
+        RefreshData();
+    }
+
+    private void AddDistrict()
+    {
+        var result = EventsService.AddDistrict(CurrentEmail, NewDistrict);
+        AdminMessage = result.Message;
+
+        if (result.Success)
+        {
+            NewDistrict = string.Empty;
+        }
+
+        RefreshData();
+    }
+
+    private void AddVenue()
+    {
+        var venue = new Venue
+        {
+            Name = AdminNewVenue.Name,
+            Address = AdminNewVenue.Address,
+            District = AdminNewVenue.District,
+            Capacity = AdminNewVenue.Capacity,
+            Description = AdminNewVenue.Description,
+            IsAccessible = AdminNewVenue.IsAccessible,
+            IsPublic = true,
+            Latitude = AdminNewVenue.Latitude,
+            Longitude = AdminNewVenue.Longitude
+        };
+
+        var result = EventsService.AddVenue(CurrentEmail, venue);
+        AdminMessage = result.Message;
+
+        if (result.Success)
+        {
+            AdminNewVenue = new Venue();
+        }
+
+        RefreshData();
+    }
+
+    private void ToggleVenueVisibility(int venueId)
+    {
+        var result = EventsService.ToggleVenueVisibility(CurrentEmail, venueId);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void ApproveVenueProposal(int proposalId)
+    {
+        var result = EventsService.ApproveVenueProposal(CurrentEmail, proposalId, AdminDecisionNote);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void RejectVenueProposal(int proposalId)
+    {
+        var result = EventsService.RejectVenueProposal(CurrentEmail, proposalId, AdminDecisionNote);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void SaveSystemSettings()
+    {
+        var result = EventsService.UpdateSystemSettings(CurrentEmail, SystemSettings);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private static string RoleLabel(AppRole role) => role switch
+    {
+        AppRole.Guest => "Гость",
+        AppRole.User => "Пользователь",
+        AppRole.Organizer => "Организатор",
+        AppRole.Admin => "Администратор",
+        _ => role.ToString()
+    };
+
+    private static string PermissionLabel(Permission permission) => permission switch
+    {
+        Permission.ViewPublicEvents => "Публичный каталог",
+        Permission.UseCalendar => "Календарь",
+        Permission.UseMap => "Карта",
+        Permission.SearchAndFilterEvents => "Фильтры и поиск",
+        Permission.ViewOrganizersAndVenues => "Организаторы и площадки",
+        Permission.RegisterAccount => "Регистрация/вход",
+        Permission.RegisterForEvent => "Запись на событие",
+        Permission.ManageOwnRegistrations => "Мои регистрации",
+        Permission.ManageFavorites => "Избранное",
+        Permission.ManageSubscriptions => "Подписки",
+        Permission.ManageNotificationSettings => "Настройки уведомлений",
+        Permission.LeaveFeedback => "Комментарии и отзывы",
+        Permission.ReportContent => "Жалобы",
+        Permission.ManageOwnEvents => "Управление своими событиями",
+        Permission.SubmitEventsForModeration => "Отправка на модерацию",
+        Permission.ManageEventParticipants => "Участники",
+        Permission.ManageCheckIn => "Чек-ин",
+        Permission.SendParticipantNotifications => "Рассылки",
+        Permission.ProposeVenues => "Предложение площадок",
+        Permission.ExportParticipants => "Экспорт участников",
+        Permission.ExportCalendar => "Экспорт календаря",
+        Permission.ModerateEvents => "Модерация событий",
+        Permission.ModerateReports => "Модерация жалоб",
+        Permission.BlockAccounts => "Блокировки",
+        Permission.ModerateCommentsAndMedia => "Контент-контроль",
+        Permission.ManageDirectories => "Справочники",
+        Permission.ManageVenuesDirectory => "Управление площадками",
+        Permission.AssignRoles => "Назначение ролей",
+        Permission.ManageSystemSettings => "Системные настройки",
+        Permission.ViewAuditLog => "Audit log",
+        Permission.ViewAnalytics => "Аналитика",
+        _ => permission.ToString()
+    };
+
+    private static string EventStatusLabel(EventStatus status) => status switch
+    {
+        EventStatus.Draft => "Черновик",
+        EventStatus.SubmittedForReview => "На модерации",
+        EventStatus.Published => "Опубликовано",
+        EventStatus.Cancelled => "Отменено",
+        EventStatus.Rescheduled => "Перенесено",
+        EventStatus.Completed => "Завершено",
+        EventStatus.Archived => "Архив",
+        EventStatus.Rejected => "Отклонено",
+        _ => status.ToString()
+    };
+
+    private static string RegistrationStatusLabel(RegistrationStatus status) => status switch
+    {
+        RegistrationStatus.Created => "Создана",
+        RegistrationStatus.Confirmed => "Подтверждена",
+        RegistrationStatus.WaitingList => "Лист ожидания",
+        RegistrationStatus.Cancelled => "Отменена",
+        RegistrationStatus.Attended => "Посещено",
+        RegistrationStatus.NoShow => "Неявка",
+        RegistrationStatus.Rejected => "Отклонена",
+        _ => status.ToString()
+    };
+
+    private static string ReportStatusLabel(ReportStatus status) => status switch
+    {
+        ReportStatus.Open => "Открыта",
+        ReportStatus.InProgress => "В работе",
+        ReportStatus.Resolved => "Закрыта",
+        ReportStatus.Rejected => "Отклонена",
+        _ => status.ToString()
+    };
+
+    private static string VenueProposalStatusLabel(VenueProposalStatus status) => status switch
+    {
+        VenueProposalStatus.Pending => "На модерации",
+        VenueProposalStatus.Approved => "Одобрено",
+        VenueProposalStatus.Rejected => "Отклонено",
+        _ => status.ToString()
+    };
+
+    private static string FormatLabel(EventFormat format) => format switch
+    {
+        EventFormat.Offline => "Офлайн",
+        EventFormat.Online => "Онлайн",
+        EventFormat.Hybrid => "Гибрид",
+        _ => format.ToString()
+    };
+
+    private string PriceLabel(CityEvent cityEvent) =>
+        cityEvent.Price <= 0 ? "Бесплатно" : $"{cityEvent.Price:0} ₽";
+
+    private string SeatLabel(CityEvent cityEvent)
+    {
+        var seats = EventsService.GetAvailableSeats(cityEvent.Id);
+        return seats == int.MaxValue ? "Без лимита" : $"Свободно: {seats}";
+    }
+
+    private enum CalendarViewMode
+    {
+        Month,
+        Week,
+        Day,
+        List
+    }
+}
