@@ -1,0 +1,305 @@
+@page "/events"
+@inject CityEventsService EventsService
+@inject PortalSessionService Session
+
+<PageTitle>События</PageTitle>
+
+<section class="container page-section">
+    <div class="section-head">
+        <div>
+            <p class="eyebrow">Каталог событий</p>
+            <h1>Календарь, карта и подбор мероприятий</h1>
+        </div>
+        <p class="meta">Ищите события по дате, категории, району, формату и стоимости.</p>
+    </div>
+
+    <div class="catalog-shell">
+        <aside class="catalog-sidebar">
+            <EditForm Model="Filter" OnValidSubmit="ApplyFilters" class="panel stack-form">
+                <label>
+                    Поиск
+                    <InputText @bind-Value="Filter.Search" />
+                </label>
+                <label>
+                    От
+                    <InputDate @bind-Value="Filter.DateFrom" />
+                </label>
+                <label>
+                    До
+                    <InputDate @bind-Value="Filter.DateTo" />
+                </label>
+                <label>
+                    Категория
+                    <InputSelect @bind-Value="Filter.Category">
+                        @foreach (var option in CategoryOptions)
+                        {
+                            <option value="@option">@option</option>
+                        }
+                    </InputSelect>
+                </label>
+                <label>
+                    Район
+                    <InputSelect @bind-Value="Filter.District">
+                        @foreach (var option in DistrictOptions)
+                        {
+                            <option value="@option">@option</option>
+                        }
+                    </InputSelect>
+                </label>
+                <label>
+                    Формат
+                    <InputSelect @bind-Value="Filter.Format">
+                        <option value="Все">Все</option>
+                        @foreach (var format in Enum.GetValues<EventFormat>())
+                        {
+                            <option value="@format">@FormatLabel(format)</option>
+                        }
+                    </InputSelect>
+                </label>
+                <label>
+                    Цена
+                    <InputSelect @bind-Value="Filter.PriceFilter">
+                        <option value="@PriceFilterMode.All">Все</option>
+                        <option value="@PriceFilterMode.Free">Бесплатно</option>
+                        <option value="@PriceFilterMode.Paid">Платно</option>
+                    </InputSelect>
+                </label>
+                <label>
+                    Сортировка
+                    <InputSelect @bind-Value="Filter.SortMode">
+                        <option value="@CatalogSortMode.DateAsc">Ближайшие</option>
+                        <option value="@CatalogSortMode.DateDesc">Поздние</option>
+                        <option value="@CatalogSortMode.TitleAsc">Название</option>
+                        <option value="@CatalogSortMode.PriceAsc">Цена по возрастанию</option>
+                        <option value="@CatalogSortMode.PriceDesc">Цена по убыванию</option>
+                        <option value="@CatalogSortMode.AvailableSeatsDesc">Больше мест</option>
+                    </InputSelect>
+                </label>
+                <label class="checkbox-row">
+                    <InputCheckbox @bind-Value="Filter.OnlyWithSeats" />
+                    <span>Только с местами</span>
+                </label>
+                <label class="checkbox-row">
+                    <InputCheckbox @bind-Value="Filter.OnlyAccessible" />
+                    <span>Только доступные</span>
+                </label>
+                <div class="inline-actions">
+                    <button class="btn" type="submit">Применить</button>
+                    <button class="btn btn-ghost" type="button" @onclick="ResetFilters">Сбросить</button>
+                </div>
+            </EditForm>
+        </aside>
+
+        <div class="catalog-main">
+            <div class="panel">
+                <div class="section-head">
+                    <h2>@MonthLabel</h2>
+                    <div class="calendar-controls">
+                        <button class="btn btn-ghost btn-small" type="button" @onclick="PrevMonth">Назад</button>
+                        <button class="btn btn-ghost btn-small" type="button" @onclick="NextMonth">Вперед</button>
+                    </div>
+                </div>
+                <div class="calendar-grid">
+                    @foreach (var day in WeekDays)
+                    {
+                        <div class="meta">@day</div>
+                    }
+                    @for (var i = 0; i < LeadingEmptyCells; i++)
+                    {
+                        <div></div>
+                    }
+                    @foreach (var date in CalendarDays)
+                    {
+                        var count = CatalogEvents.Count(x => x.Date == date);
+                        <button class="day @(SelectedDate == date ? "selected" : string.Empty) @(count > 0 ? "has-events" : string.Empty)"
+                                type="button"
+                                @onclick="() => SelectDate(date)">
+                            <strong>@date.Day</strong>
+                            <small>@(count > 0 ? $"{count} событий" : "")</small>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="section-head">
+                    <h2>Карта города</h2>
+                    <p class="meta">Выбранное событие: @(SelectedMapEvent?.Title ?? "не выбрано")</p>
+                </div>
+                <div class="map-layout">
+                    <div class="event-links">
+                        @foreach (var item in CatalogEvents)
+                        {
+                            <button class="map-link @(SelectedMapEvent?.Id == item.Id ? "active" : string.Empty)"
+                                    type="button"
+                                    @onclick="() => SelectMapEvent(item)">
+                                <strong>@item.Title</strong>
+                                <span>@item.Date.ToString("dd.MM.yyyy") · @item.Time</span>
+                                <span>@item.Place</span>
+                            </button>
+                        }
+                    </div>
+                    <iframe class="map" title="Карта событий" src="@MapUrl" loading="lazy"></iframe>
+                </div>
+            </div>
+
+            <div class="event-grid">
+                @foreach (var item in SelectedDayEvents)
+                {
+                    <article class="event-card event-card-rich">
+                        @if (!string.IsNullOrWhiteSpace(item.CoverImageUrl))
+                        {
+                            <img class="event-card-cover" src="@item.CoverImageUrl" alt="@item.Title" />
+                        }
+                        <div class="event-card-body">
+                            <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.Time</p>
+                            <h3>@item.Title</h3>
+                            <p>@item.ShortDescription</p>
+                            <p class="meta">@item.Category · @FormatLabel(item.Format) · @PriceLabel(item.Price)</p>
+                        </div>
+                        <div class="inline-actions">
+                            <a class="btn" href="/events/@item.Id">Открыть карточку</a>
+                            @if (Session.IsAuthenticated && Session.CurrentRole is AppRole.User or AppRole.Organizer or AppRole.Admin)
+                            {
+                                <a class="btn btn-ghost" href="/events/@item.Id#register">Записаться</a>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+@code {
+    private static readonly IReadOnlyList<string> WeekDays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+    private static readonly System.Globalization.CultureInfo RuCulture = new("ru-RU");
+
+    private CatalogFilterModel Filter { get; set; } = new();
+    private IReadOnlyList<CityEvent> CatalogEvents { get; set; } = [];
+    private IReadOnlyList<string> CategoryOptions { get; set; } = ["Все"];
+    private IReadOnlyList<string> DistrictOptions { get; set; } = ["Все"];
+    private DateOnly CurrentMonthDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly SelectedDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+    private CityEvent? SelectedMapEvent { get; set; }
+
+    private int LeadingEmptyCells
+    {
+        get
+        {
+            var firstDayOfMonth = new DateOnly(CurrentMonthDate.Year, CurrentMonthDate.Month, 1);
+            return ((int)firstDayOfMonth.DayOfWeek + 6) % 7;
+        }
+    }
+
+    private IEnumerable<DateOnly> CalendarDays
+    {
+        get
+        {
+            var daysInMonth = DateTime.DaysInMonth(CurrentMonthDate.Year, CurrentMonthDate.Month);
+            for (var day = 1; day <= daysInMonth; day++)
+            {
+                yield return new DateOnly(CurrentMonthDate.Year, CurrentMonthDate.Month, day);
+            }
+        }
+    }
+
+    private IReadOnlyList<CityEvent> SelectedDayEvents =>
+        CatalogEvents.Where(x => x.Date == SelectedDate)
+            .OrderBy(x => x.Time)
+            .ToList();
+
+    private string MonthLabel => CurrentMonthDate.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", RuCulture);
+
+    private string MapUrl => SelectedMapEvent is null
+        ? "https://www.openstreetmap.org/export/embed.html?bbox=37.45%2C55.67%2C37.80%2C55.83&layer=mapnik&marker=55.75%2C37.61"
+        : BuildMapUrl(SelectedMapEvent.Latitude, SelectedMapEvent.Longitude);
+
+    protected override void OnInitialized()
+    {
+        LoadData();
+    }
+
+    private void ApplyFilters()
+    {
+        LoadData();
+    }
+
+    private void ResetFilters()
+    {
+        Filter = new CatalogFilterModel();
+        LoadData();
+    }
+
+    private void PrevMonth()
+    {
+        CurrentMonthDate = CurrentMonthDate.AddMonths(-1);
+        if (SelectedDate.Month != CurrentMonthDate.Month || SelectedDate.Year != CurrentMonthDate.Year)
+        {
+            SelectedDate = new DateOnly(CurrentMonthDate.Year, CurrentMonthDate.Month, 1);
+        }
+    }
+
+    private void NextMonth()
+    {
+        CurrentMonthDate = CurrentMonthDate.AddMonths(1);
+        if (SelectedDate.Month != CurrentMonthDate.Month || SelectedDate.Year != CurrentMonthDate.Year)
+        {
+            SelectedDate = new DateOnly(CurrentMonthDate.Year, CurrentMonthDate.Month, 1);
+        }
+    }
+
+    private void SelectDate(DateOnly date)
+    {
+        SelectedDate = date;
+        SelectedMapEvent = CatalogEvents.FirstOrDefault(x => x.Date == date) ?? SelectedMapEvent;
+    }
+
+    private void SelectMapEvent(CityEvent cityEvent)
+    {
+        SelectedMapEvent = cityEvent;
+        SelectedDate = cityEvent.Date;
+        CurrentMonthDate = new DateOnly(cityEvent.Date.Year, cityEvent.Date.Month, 1);
+    }
+
+    private void LoadData()
+    {
+        CategoryOptions = ["Все", .. EventsService.GetAllCategories()];
+        DistrictOptions = ["Все", .. EventsService.GetAllDistricts()];
+        CatalogEvents = EventsService.GetCatalogEvents(Filter, Session.CurrentRole, Session.CurrentEmail);
+
+        if (CatalogEvents.Count > 0)
+        {
+            SelectedDate = CatalogEvents.Any(x => x.Date == SelectedDate) ? SelectedDate : CatalogEvents[0].Date;
+            CurrentMonthDate = new DateOnly(SelectedDate.Year, SelectedDate.Month, 1);
+            SelectedMapEvent ??= CatalogEvents[0];
+            if (SelectedMapEvent is null || CatalogEvents.All(x => x.Id != SelectedMapEvent.Id))
+            {
+                SelectedMapEvent = CatalogEvents[0];
+            }
+        }
+        else
+        {
+            SelectedMapEvent = null;
+        }
+    }
+
+    private static string FormatLabel(EventFormat format) => format switch
+    {
+        EventFormat.Offline => "Офлайн",
+        EventFormat.Online => "Онлайн",
+        EventFormat.Hybrid => "Гибрид",
+        _ => format.ToString()
+    };
+
+    private static string PriceLabel(decimal price) => price <= 0 ? "Бесплатно" : $"{price:0} ₽";
+
+    private static string BuildMapUrl(double latitude, double longitude)
+    {
+        var latDiff = 0.03;
+        var lonDiff = 0.06;
+        var bbox = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{longitude - lonDiff:F5}%2C{latitude - latDiff:F5}%2C{longitude + lonDiff:F5}%2C{latitude + latDiff:F5}");
+        var marker = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{latitude:F5}%2C{longitude:F5}");
+        return $"https://www.openstreetmap.org/export/embed.html?bbox={bbox}&layer=mapnik&marker={marker}";
+    }
+}

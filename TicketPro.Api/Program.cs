@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TicketPro.Api.Authorization;
 using TicketPro.Api.Components;
 using TicketPro.Api.Data;
+using TicketPro.Api.Models;
 using TicketPro.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,12 +11,39 @@ builder.Services.AddOpenApi();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-builder.Services.AddDbContext<AppDbContext>(options =>
+builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddSingleton<LocalFileStorageService>();
+builder.Services.AddScoped<PortalSessionService>();
+builder.Services.AddSingleton<EmbeddedFileService>();
 builder.Services.AddSingleton<CityEventsService>();
 builder.Services.AddSingleton<RbacPolicyService>();
+builder.Services.Configure<NeuralOptions>(builder.Configuration.GetSection("Neural"));
+builder.Services.AddHttpClient<NeuralInsightsService>();
 
 var app = builder.Build();
+var logger = app.Logger;
+
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var dbContext = await dbFactory.CreateDbContextAsync();
+        await dbContext.Database.MigrateAsync();
+        await dbContext.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "PlatformStates" (
+                "Id" integer NOT NULL PRIMARY KEY,
+                "PayloadJson" text NOT NULL,
+                "UpdatedAtUtc" timestamp with time zone NOT NULL
+            );
+            """);
+    }
+    catch (Exception exception)
+    {
+        logger.LogWarning(exception, "Database initialization failed. The application will continue with in-memory state.");
+    }
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -23,6 +51,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseAntiforgery();
 
 app.MapStaticAssets();

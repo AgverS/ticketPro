@@ -1,5 +1,8 @@
-@page "/"
+@page "/legacy"
 @inject CityEventsService EventsService
+@inject NeuralInsightsService AiService
+@inject LocalFileStorageService FileStorage
+@inject IJSRuntime JS
 @inject RbacPolicyService Rbac
 
 <PageTitle>CityPulse C#</PageTitle>
@@ -197,6 +200,18 @@
         </label>
 
         <label>
+            Сортировка
+            <InputSelect @bind-Value="CatalogFilter.SortMode">
+                <option value="@CatalogSortMode.DateAsc">Дата: сначала ближайшие</option>
+                <option value="@CatalogSortMode.DateDesc">Дата: сначала поздние</option>
+                <option value="@CatalogSortMode.TitleAsc">Название А-Я</option>
+                <option value="@CatalogSortMode.PriceAsc">Цена по возрастанию</option>
+                <option value="@CatalogSortMode.PriceDesc">Цена по убыванию</option>
+                <option value="@CatalogSortMode.AvailableSeatsDesc">Больше свободных мест</option>
+            </InputSelect>
+        </label>
+
+        <label>
             Возраст
             <InputSelect @bind-Value="CatalogFilter.AgeRestriction">
                 <option value="Все">Все</option>
@@ -289,10 +304,11 @@
                         <p class="meta">Организатор: @ev.OrganizerName</p>
 
                         <div class="event-actions">
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => SelectMapEvent(ev)">Подробнее</button>
                             <button class="btn btn-ghost btn-small" type="button" @onclick="() => SelectMapEvent(ev)">На карте</button>
                             <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetInteractionEvent(ev.Id)">Отзывы/комменты</button>
 
-                            @if (Can(Permission.RegisterForEvent) && ev.Status == EventStatus.Published)
+                            @if (Can(Permission.RegisterForEvent) && ev.Status is EventStatus.Published or EventStatus.Rescheduled)
                             {
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => PrepareRegistration(ev.Id)">Записаться</button>
                             }
@@ -308,6 +324,92 @@
                 }
             }
         </div>
+
+        @if (SelectedMapEvent is not null)
+        {
+            <article class="detail-card">
+                <div class="detail-head">
+                    <div>
+                        <p class="eyebrow">Детальная карточка</p>
+                        <h4>@SelectedMapEvent.Title</h4>
+                        <p class="meta">@SelectedMapEvent.Date.ToString("dd.MM.yyyy") · @SelectedMapEvent.Time · @SelectedMapEvent.Place</p>
+                        <p class="meta">@SelectedMapEvent.Category · @FormatLabel(SelectedMapEvent.Format) · @PriceLabel(SelectedMapEvent) · План: @SelectedMapEvent.PlannedAttendance</p>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(SelectedMapEvent.CoverImageUrl))
+                    {
+                        <img class="detail-cover" src="@SelectedMapEvent.CoverImageUrl" alt="@SelectedMapEvent.Title" />
+                    }
+                </div>
+
+                <p>@SelectedMapEvent.FullDescription</p>
+
+                <div class="chip-row">
+                    @foreach (var tag in SelectedMapEvent.Tags)
+                    {
+                        <span class="chip">#@tag</span>
+                    }
+                </div>
+
+                <div class="feature-grid detail-grid">
+                    <div class="feature-card">
+                        <h3>Документы и медиа</h3>
+                        @if (SelectedEventDocuments.Count == 0)
+                        {
+                            <p class="meta">Вложения пока не прикреплены.</p>
+                        }
+                        else
+                        {
+                            <ul class="clean-list">
+                                @foreach (var asset in SelectedEventDocuments)
+                                {
+                                    <li>
+                                        <a href="@asset.Url" target="_blank" rel="noopener noreferrer">@asset.Name</a>
+                                        <span class="meta"> · @AssetKindLabel(asset.Kind)</span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+
+                    <div class="feature-card">
+                        <h3>Организационные данные</h3>
+                        <p class="meta">Организатор: @SelectedMapEvent.OrganizerName</p>
+                        <p class="meta">Дедлайн регистрации: @SelectedMapEvent.RegistrationDeadline.ToString("dd.MM.yyyy")</p>
+                        <p class="meta">Доступность: @SelectedMapEvent.AccessibilityLabel</p>
+                        <p class="meta">Контакты: @SelectedMapEvent.ContactInfo</p>
+                        @if (!string.IsNullOrWhiteSpace(SelectedMapEvent.ExternalLink))
+                        {
+                            <a href="@SelectedMapEvent.ExternalLink" target="_blank" rel="noopener noreferrer">Внешняя страница события</a>
+                        }
+                    </div>
+                </div>
+
+                @if (SelectedEventGallery.Count > 0)
+                {
+                    <div class="gallery-strip">
+                        @foreach (var imageUrl in SelectedEventGallery)
+                        {
+                            <img src="@imageUrl" alt="@SelectedMapEvent.Title" />
+                        }
+                    </div>
+                }
+
+                <div class="event-actions">
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="LoadAiInsight" disabled="@AiInsightBusy">
+                        @(AiInsightBusy ? "Генерируется..." : "AI-анализ события")
+                    </button>
+                </div>
+
+                @if (AiInsightEventId == SelectedMapEvent.Id && !string.IsNullOrWhiteSpace(AiInsightText))
+                {
+                    <div class="ai-insight">
+                        <strong>AI-резюме</strong>
+                        <p>@AiInsightText</p>
+                    </div>
+                }
+            </article>
+        }
     </div>
 </section>
 
@@ -419,6 +521,34 @@
     }
 </section>
 
+@if (Can(Permission.ManageOwnRegistrations))
+{
+    <section class="container panel reveal">
+        <div class="section-head">
+            <h2>История посещений</h2>
+            <p>Завершенные и посещенные мероприятия участника</p>
+        </div>
+
+        @if (VisitedEvents.Count == 0)
+        {
+            <p class="meta">Посещенных мероприятий пока нет.</p>
+        }
+        else
+        {
+            <div class="events-list">
+                @foreach (var ev in VisitedEvents)
+                {
+                    <article class="event-card">
+                        <h4>@ev.Title</h4>
+                        <p class="meta">@ev.Date.ToString("dd.MM.yyyy") · @ev.Place</p>
+                        <p>@ev.ShortDescription</p>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+}
+
 @if (Can(Permission.ManageFavorites) || Can(Permission.ManageSubscriptions))
 {
     <section class="container panel reveal">
@@ -510,19 +640,20 @@
             <h3>Лента уведомлений</h3>
             <table>
                 <thead>
-                <tr>
-                    <th>Канал</th>
-                    <th>Заголовок</th>
-                    <th>Текст</th>
-                    <th>Дата</th>
-                    <th>Статус</th>
-                </tr>
-                </thead>
-                <tbody>
+                        <tr>
+                            <th>Канал</th>
+                            <th>Заголовок</th>
+                            <th>Текст</th>
+                            <th>Дата</th>
+                            <th>Статус</th>
+                            <th>Действие</th>
+                        </tr>
+                        </thead>
+                        <tbody>
                 @if (Notifications.Count == 0)
                 {
                     <tr>
-                        <td colspan="5" class="meta">Пока нет уведомлений.</td>
+                        <td colspan="6" class="meta">Пока нет уведомлений.</td>
                     </tr>
                 }
                 else
@@ -543,6 +674,9 @@
                                 {
                                     <button class="btn btn-ghost btn-small" type="button" @onclick="() => MarkRead(item.Id)">Отметить</button>
                                 }
+                            </td>
+                            <td>
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteNotification(item.Id)">Удалить</button>
                             </td>
                         </tr>
                     }
@@ -595,9 +729,12 @@
                         <p class="meta">@c.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</p>
                         @if (Can(Permission.ModerateCommentsAndMedia))
                         {
-                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ModerateComment(c.Id, !c.IsHidden)">
-                                @(c.IsHidden ? "Показать" : "Скрыть")
-                            </button>
+                            <div class="inline-actions">
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => ModerateComment(c.Id, !c.IsHidden)">
+                                    @(c.IsHidden ? "Показать" : "Скрыть")
+                                </button>
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteComment(c.Id)">Удалить</button>
+                            </div>
                         }
                     </div>
                 }
@@ -630,9 +767,12 @@
                         <p class="meta">@r.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</p>
                         @if (Can(Permission.ModerateCommentsAndMedia))
                         {
-                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ModerateReview(r.Id, !r.IsHidden)">
-                                @(r.IsHidden ? "Показать" : "Скрыть")
-                            </button>
+                            <div class="inline-actions">
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => ModerateReview(r.Id, !r.IsHidden)">
+                                    @(r.IsHidden ? "Показать" : "Скрыть")
+                                </button>
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteReview(r.Id)">Удалить</button>
+                            </div>
                         }
                     </div>
                 }
@@ -665,7 +805,7 @@
     <p class="form-message">@FeedbackMessage</p>
 </section>
 
-<section id="venues" class="container panel reveal">
+<section id="map" class="container panel reveal">
     <div class="section-head">
         <h2>Площадки и карта</h2>
         <p>Публичные площадки, кластеры, поиск рядом</p>
@@ -760,6 +900,14 @@
         <EditForm Model="OrganizerDraft" OnValidSubmit="CreateDraftEvent" class="form organizer-form">
             <DataAnnotationsValidator />
 
+            <div class="full-width section-head">
+                <h3>@(EditingEventId.HasValue ? "Редактирование карточки события" : "Новая карточка события")</h3>
+                @if (EditingEventId.HasValue)
+                {
+                    <button class="btn btn-ghost btn-small" type="button" @onclick="CancelEditingOrganizerEvent">Отменить редактирование</button>
+                }
+            </div>
+
             <label>
                 Название
                 <InputText @bind-Value="OrganizerDraft.Title" />
@@ -837,6 +985,11 @@
             </label>
 
             <label>
+                Плановая явка
+                <InputNumber @bind-Value="OrganizerDraft.PlannedAttendance" />
+            </label>
+
+            <label>
                 Лимит на пользователя
                 <InputNumber @bind-Value="OrganizerDraft.RegistrationLimitPerUser" />
             </label>
@@ -848,12 +1001,12 @@
 
             <label>
                 Широта
-                <InputNumber @bind-Value="OrganizerDraft.Latitude" />
+                <InputNumber id="organizer-latitude" @bind-Value="OrganizerDraft.Latitude" />
             </label>
 
             <label>
                 Долгота
-                <InputNumber @bind-Value="OrganizerDraft.Longitude" />
+                <InputNumber id="organizer-longitude" @bind-Value="OrganizerDraft.Longitude" />
             </label>
 
             <label>
@@ -869,7 +1022,43 @@
             <label>
                 Обложка (URL)
                 <InputText @bind-Value="OrganizerDraft.CoverImageUrl" />
+                <InputFile OnChange="UploadCoverFile" />
             </label>
+
+            <label>
+                Афиша (URL)
+                <InputText @bind-Value="OrganizerDraft.PosterUrl" />
+                <InputFile OnChange="UploadPosterFile" />
+            </label>
+
+            <label>
+                Программа PDF
+                <InputText @bind-Value="OrganizerDraft.ProgramPdfUrl" />
+                <InputFile OnChange="UploadProgramFile" accept=".pdf,application/pdf" />
+            </label>
+
+            <label>
+                Схема проезда
+                <InputText @bind-Value="OrganizerDraft.DirectionsSchemeUrl" />
+                <InputFile OnChange="UploadDirectionsFile" accept=".pdf,.png,.jpg,.jpeg,image/*,application/pdf" />
+            </label>
+
+            <label>
+                Инструкции волонтерам
+                <InputText @bind-Value="OrganizerDraft.VolunteerInstructionsUrl" />
+                <InputFile OnChange="UploadVolunteerInstructionsFile" accept=".pdf,.doc,.docx,.txt,application/pdf" />
+            </label>
+
+            <label class="full-width">
+                Галерея медиа (URL через запятую)
+                <InputTextArea @bind-Value="OrganizerDraft.GalleryUrlsCsv" />
+                <InputFile OnChange="UploadGalleryFiles" multiple accept="image/*,.pdf" />
+            </label>
+
+            @if (!string.IsNullOrWhiteSpace(OrganizerUploadMessage))
+            {
+                <p class="form-message">@OrganizerUploadMessage</p>
+            }
 
             <label class="full-width">
                 Правила участия
@@ -937,7 +1126,16 @@
                 <span>Лист ожидания</span>
             </label>
 
-            <button class="btn" type="submit">Создать черновик</button>
+            <div class="full-width detail-card compact-card">
+                <div class="section-head">
+                    <h3>Позиционирование на карте</h3>
+                    <p class="meta">@OrganizerDraft.Latitude.ToString("0.000000"), @OrganizerDraft.Longitude.ToString("0.000000")</p>
+                </div>
+                <p class="meta">Кликните по карте или перетащите маркер для точного позиционирования.</p>
+                <div id="organizer-map-picker" class="map compact-map"></div>
+            </div>
+
+            <button class="btn" type="submit">@(EditingEventId.HasValue ? "Сохранить изменения" : "Создать черновик")</button>
         </EditForm>
 
         <EditForm Model="AnnouncementForm" OnValidSubmit="SendAnnouncement" class="form">
@@ -1037,6 +1235,7 @@
                             <td>@SeatLabel(ev)</td>
                             <td class="inline-actions">
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => SelectOrganizerEvent(ev.Id)">Участники</button>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => StartEditingOrganizerEvent(ev.Id)">Редактировать</button>
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => CloneEvent(ev.Id)">Клон</button>
 
                                 @if (ev.Status is EventStatus.Draft or EventStatus.Rejected)
@@ -1046,8 +1245,14 @@
 
                                 @if (ev.Status is EventStatus.Published or EventStatus.SubmittedForReview or EventStatus.Rescheduled)
                                 {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => StartEvent(ev.Id)">Начать</button>
                                     <button class="btn btn-ghost btn-small" type="button" @onclick="() => CancelOrganizerEvent(ev.Id)">Отменить</button>
                                     <button class="btn btn-ghost btn-small" type="button" @onclick="() => QuickReschedule(ev.Id)">Перенести +1д</button>
+                                }
+
+                                @if (ev.Status is EventStatus.InProgress)
+                                {
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => CancelOrganizerEvent(ev.Id)">Отменить</button>
                                     <button class="btn btn-ghost btn-small" type="button" @onclick="() => CompleteEvent(ev.Id)">Завершить</button>
                                 }
 
@@ -1055,6 +1260,8 @@
                                 {
                                     <button class="btn btn-ghost btn-small" type="button" @onclick="() => ArchiveEvent(ev.Id)">В архив</button>
                                 }
+
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteOrganizerEvent(ev.Id)">Удалить</button>
                             </td>
                         </tr>
                     }
@@ -1178,6 +1385,7 @@
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetReportStatus(report.Id, ReportStatus.InProgress)">В работу</button>
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetReportStatus(report.Id, ReportStatus.Resolved)">Закрыть</button>
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => SetReportStatus(report.Id, ReportStatus.Rejected)">Отклонить</button>
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteReport(report.Id)">Удалить</button>
                             </div>
                         </div>
                     }
@@ -1205,6 +1413,7 @@
                 </div>
                 <div class="event-actions">
                     <button class="btn btn-small" type="button" @onclick="AssignRole">Назначить роль</button>
+                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="DeleteUser">Удалить пользователя</button>
                 </div>
 
                 <h4>Блокировки</h4>
@@ -1231,6 +1440,7 @@
                             <th>Email</th>
                             <th>Роль</th>
                             <th>Блок</th>
+                            <th>Действия</th>
                         </tr>
                         </thead>
                         <tbody>
@@ -1241,6 +1451,10 @@
                                 <td>@user.Email</td>
                                 <td>@RoleLabel(user.Role)</td>
                                 <td>@(user.IsBlocked ? "Да" : "Нет")</td>
+                                <td class="inline-actions">
+                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => SelectAdminUser(user.Email, user.Role)">Выбрать</button>
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteUser(user.Email)">Удалить</button>
+                                </td>
                             </tr>
                         }
                         </tbody>
@@ -1270,7 +1484,80 @@
                     <button class="btn btn-ghost btn-small" type="button" @onclick="AddDistrict">+Район</button>
                 </div>
 
-                <h4>Новая площадка</h4>
+                <div class="filters-grid">
+                    <label>
+                        Переименовать категорию
+                        <InputText @bind-Value="CategorySource" placeholder="Текущая" />
+                    </label>
+                    <label>
+                        Новое имя категории
+                        <InputText @bind-Value="CategoryTarget" placeholder="Новое значение" />
+                    </label>
+                    <label class="label-actions">
+                        <span>Действия</span>
+                        <div class="inline-actions">
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="RenameCategory">Переименовать</button>
+                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="DeleteCategory">Удалить</button>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="filters-grid">
+                    <label>
+                        Переименовать тег
+                        <InputText @bind-Value="TagSource" placeholder="Текущий" />
+                    </label>
+                    <label>
+                        Новое имя тега
+                        <InputText @bind-Value="TagTarget" placeholder="Новое значение" />
+                    </label>
+                    <label class="label-actions">
+                        <span>Действия</span>
+                        <div class="inline-actions">
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="RenameTag">Переименовать</button>
+                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="DeleteTag">Удалить</button>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="filters-grid">
+                    <label>
+                        Переименовать район
+                        <InputText @bind-Value="DistrictSource" placeholder="Текущий" />
+                    </label>
+                    <label>
+                        Новый район
+                        <InputText @bind-Value="DistrictTarget" placeholder="Новое значение" />
+                    </label>
+                    <label class="label-actions">
+                        <span>Действия</span>
+                        <div class="inline-actions">
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="RenameDistrict">Переименовать</button>
+                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="DeleteDistrict">Удалить</button>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="chip-row">
+                    @foreach (var category in CategoryOptions.Where(x => x != "Все"))
+                    {
+                        <button class="chip-toggle" type="button" @onclick="() => UseCategory(category)">@category</button>
+                    }
+                </div>
+                <div class="chip-row">
+                    @foreach (var tag in TagOptions.Where(x => x != "Все"))
+                    {
+                        <button class="chip-toggle" type="button" @onclick="() => UseTag(tag)">@tag</button>
+                    }
+                </div>
+                <div class="chip-row">
+                    @foreach (var district in DistrictOptions.Where(x => x != "Все"))
+                    {
+                        <button class="chip-toggle" type="button" @onclick="() => UseDistrict(district)">@district</button>
+                    }
+                </div>
+
+                <h4>@(EditingVenueId.HasValue ? "Редактирование площадки" : "Новая площадка")</h4>
                 <div class="filters-grid">
                     <label>
                         Название
@@ -1279,6 +1566,10 @@
                     <label>
                         Адрес
                         <InputText @bind-Value="AdminNewVenue.Address" />
+                    </label>
+                    <label class="full-width">
+                        Описание
+                        <InputTextArea @bind-Value="AdminNewVenue.Description" />
                     </label>
                     <label>
                         Район
@@ -1302,7 +1593,11 @@
                     <span>Доступная среда</span>
                 </label>
                 <div class="event-actions">
-                    <button class="btn btn-small" type="button" @onclick="AddVenue">Добавить площадку</button>
+                    <button class="btn btn-small" type="button" @onclick="SaveVenue">@(EditingVenueId.HasValue ? "Сохранить площадку" : "Добавить площадку")</button>
+                    @if (EditingVenueId.HasValue)
+                    {
+                        <button class="btn btn-ghost btn-small" type="button" @onclick="ResetVenueEditor">Отменить</button>
+                    }
                 </div>
 
                 <h4>Предложенные площадки</h4>
@@ -1317,6 +1612,13 @@
                             <div class="event-actions">
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => ApproveVenueProposal(proposal.Id)">Одобрить</button>
                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => RejectVenueProposal(proposal.Id)">Отклонить</button>
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteVenueProposal(proposal.Id)">Удалить</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="event-actions">
+                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteVenueProposal(proposal.Id)">Удалить</button>
                             </div>
                         }
                     </div>
@@ -1327,8 +1629,13 @@
                 {
                     <div class="report-card">
                         <strong>@venue.Name</strong>
+                        <p class="meta">@venue.Address · @venue.District</p>
                         <p class="meta">Публичная: @(venue.IsPublic ? "Да" : "Нет")</p>
-                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => ToggleVenueVisibility(venue.Id)">Переключить</button>
+                        <div class="event-actions">
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ToggleVenueVisibility(venue.Id)">Переключить</button>
+                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => StartEditingVenue(venue.Id)">Редактировать</button>
+                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteVenue(venue.Id)">Удалить</button>
+                        </div>
                     </div>
                 }
             </div>
@@ -1381,6 +1688,192 @@
                         <div class="metric-card"><strong>@Metrics.TotalRegistrations</strong><span>Регистраций</span></div>
                         <div class="metric-card"><strong>@Metrics.WaitingListRegistrations</strong><span>Лист ожидания</span></div>
                         <div class="metric-card"><strong>@Metrics.OpenReports</strong><span>Открытых жалоб</span></div>
+                    </div>
+
+                    <div class="filters-grid">
+                        <label>
+                            Период от
+                            <InputDate @bind-Value="ReportFrom" />
+                        </label>
+                        <label>
+                            Период до
+                            <InputDate @bind-Value="ReportTo" />
+                        </label>
+                        <label>
+                            Горизонт утвержденных событий
+                            <InputSelect @bind-Value="ReportHorizonMonths">
+                                <option value="3">Квартал</option>
+                                <option value="12">Год</option>
+                            </InputSelect>
+                        </label>
+                    </div>
+
+                    <div class="event-actions">
+                        <button class="btn btn-ghost btn-small" type="button" @onclick="ApplyAnalyticsPeriod">Сформировать отчеты</button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(AnalyticsCsvContent))
+                    {
+                        <div class="event-actions">
+                            <a class="btn btn-ghost btn-small" href="@AnalyticsCsvHref" download="@($"{AnalyticsExportName}.csv")">CSV</a>
+                            <a class="btn btn-ghost btn-small" href="@AnalyticsSpreadsheetHref" download="@($"{AnalyticsExportName}.xls")">XLS</a>
+                        </div>
+                    }
+
+                    <div class="analytics-stack">
+                        <div class="report-card">
+                            <div class="section-head">
+                                <h4>Участники по категориям</h4>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => BuildAnalyticsExports(AnalyticsReportKind.ParticipantsByCategory)">Экспорт</button>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                    <tr>
+                                        <th>Категория</th>
+                                        <th>Событий</th>
+                                        <th>Участников</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    @foreach (var item in AnalyticsReports.ParticipantsByCategory)
+                                    {
+                                        <tr>
+                                            <td>@item.Category</td>
+                                            <td>@item.EventCount</td>
+                                            <td>@item.ParticipantCount</td>
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="report-card">
+                            <div class="section-head">
+                                <h4>Загруженность площадок</h4>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => BuildAnalyticsExports(AnalyticsReportKind.VenueLoad)">Экспорт</button>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                    <tr>
+                                        <th>Площадка</th>
+                                        <th>Событий</th>
+                                        <th>Регистраций</th>
+                                        <th>Факт</th>
+                                        <th>Загрузка</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    @foreach (var item in AnalyticsReports.VenueLoad)
+                                    {
+                                        <tr>
+                                            <td>@item.Venue</td>
+                                            <td>@item.EventCount</td>
+                                            <td>@item.RegisteredParticipants</td>
+                                            <td>@item.ActualAttendance</td>
+                                            <td>@item.RegistrationLoadPercent%</td>
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="report-card">
+                            <div class="section-head">
+                                <h4>Организаторы</h4>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => BuildAnalyticsExports(AnalyticsReportKind.OrganizerPerformance)">Экспорт</button>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                    <tr>
+                                        <th>Организатор</th>
+                                        <th>Создано</th>
+                                        <th>Утверждено</th>
+                                        <th>Успешно завершено</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    @foreach (var item in AnalyticsReports.OrganizerPerformance)
+                                    {
+                                        <tr>
+                                            <td>@item.OrganizerName</td>
+                                            <td>@item.CreatedEvents</td>
+                                            <td>@item.ApprovedEvents</td>
+                                            <td>@item.SuccessfulEvents</td>
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="report-card">
+                            <div class="section-head">
+                                <h4>План и фактическая явка</h4>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => BuildAnalyticsExports(AnalyticsReportKind.AttendanceVariance)">Экспорт</button>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                    <tr>
+                                        <th>Событие</th>
+                                        <th>План</th>
+                                        <th>Регистрации</th>
+                                        <th>Факт</th>
+                                        <th>% к плану</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    @foreach (var item in AnalyticsReports.AttendanceVariance)
+                                    {
+                                        <tr>
+                                            <td>@item.EventTitle</td>
+                                            <td>@item.PlannedParticipants</td>
+                                            <td>@item.RegisteredParticipants</td>
+                                            <td>@item.ActualAttendance</td>
+                                            <td>@item.AttendanceVsPlanPercent%</td>
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="report-card">
+                            <div class="section-head">
+                                <h4>Утвержденные мероприятия на горизонт</h4>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => BuildAnalyticsExports(AnalyticsReportKind.ApprovedEventsPlan)">Экспорт</button>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                    <tr>
+                                        <th>Дата</th>
+                                        <th>Событие</th>
+                                        <th>Категория</th>
+                                        <th>Организатор</th>
+                                        <th>Площадка</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    @foreach (var item in AnalyticsReports.ApprovedEventsPlan)
+                                    {
+                                        <tr>
+                                            <td>@item.Date.ToString("dd.MM.yyyy") @item.Time</td>
+                                            <td>@item.Title</td>
+                                            <td>@item.Category</td>
+                                            <td>@item.OrganizerName</td>
+                                            <td>@item.Venue</td>
+                                        </tr>
+                                    }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
                 }
 
@@ -1443,6 +1936,7 @@
     private string NotificationMessage { get; set; } = string.Empty;
     private string FeedbackMessage { get; set; } = string.Empty;
     private string GeoHint { get; set; } = string.Empty;
+    private string OrganizerUploadMessage { get; set; } = string.Empty;
 
     private string CommentText { get; set; } = string.Empty;
     private string ReviewText { get; set; } = string.Empty;
@@ -1461,15 +1955,27 @@
     private string NewCategory { get; set; } = string.Empty;
     private string NewTag { get; set; } = string.Empty;
     private string NewDistrict { get; set; } = string.Empty;
+    private string CategorySource { get; set; } = string.Empty;
+    private string CategoryTarget { get; set; } = string.Empty;
+    private string TagSource { get; set; } = string.Empty;
+    private string TagTarget { get; set; } = string.Empty;
+    private string DistrictSource { get; set; } = string.Empty;
+    private string DistrictTarget { get; set; } = string.Empty;
 
     private Venue AdminNewVenue { get; set; } = new();
     private SystemSettingsModel SystemSettings { get; set; } = new();
 
     private DateOnly CurrentMonthDate { get; set; }
     private DateOnly SelectedDate { get; set; }
+    private DateOnly ReportFrom { get; set; } = DateOnly.FromDateTime(DateTime.Today.AddMonths(-2));
+    private DateOnly ReportTo { get; set; } = DateOnly.FromDateTime(DateTime.Today.AddMonths(1));
+    private int ReportHorizonMonths { get; set; } = 3;
 
     private CalendarViewMode CalendarView { get; set; } = CalendarViewMode.Month;
     private CityEvent? SelectedMapEvent { get; set; }
+    private int? EditingEventId { get; set; }
+    private int? EditingVenueId { get; set; }
+    private int? AiInsightEventId { get; set; }
 
     private int SelectedFeedbackEventId { get; set; }
 
@@ -1482,6 +1988,7 @@
     private IReadOnlyList<CityEvent> OrganizerEvents { get; set; } = [];
     private IReadOnlyList<CityEvent> ModerationQueue { get; set; } = [];
     private IReadOnlyList<CityEvent> FavoriteEvents { get; set; } = [];
+    private IReadOnlyList<CityEvent> VisitedEvents { get; set; } = [];
 
     private IReadOnlyList<ParticipantRegistration> MyRegistrations { get; set; } = [];
     private IReadOnlyList<ParticipantRegistration> SelectedEventParticipants { get; set; } = [];
@@ -1508,11 +2015,17 @@
     private int? SelectedOrganizerEventId { get; set; }
 
     private DashboardMetrics Metrics { get; set; } = new();
+    private AnalyticsReportBundle AnalyticsReports { get; set; } = new();
     private IReadOnlyList<AuditLogEntry> AuditLog { get; set; } = [];
 
     private string ExportCsvContent { get; set; } = string.Empty;
     private string ExportSpreadsheetContent { get; set; } = string.Empty;
     private string CalendarIcsContent { get; set; } = string.Empty;
+    private string AnalyticsCsvContent { get; set; } = string.Empty;
+    private string AnalyticsSpreadsheetContent { get; set; } = string.Empty;
+    private string AnalyticsExportName { get; set; } = string.Empty;
+    private string AiInsightText { get; set; } = string.Empty;
+    private bool AiInsightBusy { get; set; }
 
     private AppRole CurrentRole => CurrentUser?.Role ?? AppRole.Guest;
     private string CurrentEmail => CurrentUser?.Email ?? string.Empty;
@@ -1569,9 +2082,22 @@
         _ => CatalogEvents
     };
 
+    private IReadOnlyList<EventAsset> SelectedEventDocuments =>
+        SelectedMapEvent?.Assets
+            .Where(x => x.Kind != EventAssetKind.GalleryImage)
+            .ToList() ?? [];
+
+    private IReadOnlyList<string> SelectedEventGallery =>
+        SelectedMapEvent is null
+            ? []
+            : SelectedMapEvent.GalleryImageUrls
+                .Concat(SelectedMapEvent.Assets.Where(x => x.Kind == EventAssetKind.GalleryImage).Select(x => x.Url))
+                .Distinct()
+                .ToList();
+
     private IReadOnlyList<CityEvent> RegistrationCandidates =>
         CatalogEvents
-            .Where(x => x.Status == EventStatus.Published)
+            .Where(x => x.Status is EventStatus.Published or EventStatus.Rescheduled)
             .Where(x => x.RegistrationDeadline >= DateOnly.FromDateTime(DateTime.UtcNow))
             .OrderBy(x => x.Date)
             .ThenBy(x => x.Time)
@@ -1598,30 +2124,40 @@
                 return "https://www.openstreetmap.org/export/embed.html?bbox=37.45%2C55.67%2C37.80%2C55.83&layer=mapnik&marker=55.75%2C37.61";
             }
 
-            var lat = SelectedMapEvent.Latitude;
-            var lon = SelectedMapEvent.Longitude;
-            var latDiff = 0.03;
-            var lonDiff = 0.06;
-
-            var bbox = string.Create(
-                provider: System.Globalization.CultureInfo.InvariantCulture,
-                $"{lon - lonDiff:F5}%2C{lat - latDiff:F5}%2C{lon + lonDiff:F5}%2C{lat + latDiff:F5}");
-
-            var marker = string.Create(
-                provider: System.Globalization.CultureInfo.InvariantCulture,
-                $"{lat:F5}%2C{lon:F5}");
-
-            return $"https://www.openstreetmap.org/export/embed.html?bbox={bbox}&layer=mapnik&marker={marker}";
+            return BuildMapUrl(SelectedMapEvent.Latitude, SelectedMapEvent.Longitude);
         }
     }
 
     private string ExportCsvHref => $"data:text/csv;charset=utf-8,{Uri.EscapeDataString(ExportCsvContent)}";
     private string ExportSpreadsheetHref => $"data:application/vnd.ms-excel;charset=utf-8,{Uri.EscapeDataString(ExportSpreadsheetContent)}";
     private string CalendarIcsHref => $"data:text/calendar;charset=utf-8,{Uri.EscapeDataString(CalendarIcsContent)}";
+    private string AnalyticsCsvHref => $"data:text/csv;charset=utf-8,{Uri.EscapeDataString(AnalyticsCsvContent)}";
+    private string AnalyticsSpreadsheetHref => $"data:application/vnd.ms-excel;charset=utf-8,{Uri.EscapeDataString(AnalyticsSpreadsheetContent)}";
+    private string DraftMapUrl => BuildMapUrl(OrganizerDraft.Latitude, OrganizerDraft.Longitude);
 
     protected override void OnInitialized()
     {
         RefreshData();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Can(Permission.ManageOwnEvents))
+        {
+            try
+            {
+                await JS.InvokeVoidAsync(
+                    "ticketProMap.initOrUpdatePicker",
+                    "organizer-map-picker",
+                    "organizer-latitude",
+                    "organizer-longitude",
+                    OrganizerDraft.Latitude,
+                    OrganizerDraft.Longitude);
+            }
+            catch (JSException)
+            {
+            }
+        }
     }
 
     private bool Can(Permission permission) => Rbac.HasPermission(CurrentRole, permission);
@@ -1673,6 +2209,10 @@
 
         MyRegistrations = Can(Permission.ManageOwnRegistrations)
             ? EventsService.GetRegistrationsForUser(CurrentEmail)
+            : [];
+
+        VisitedEvents = Can(Permission.ManageOwnRegistrations)
+            ? EventsService.GetVisitedEvents(CurrentEmail)
             : [];
 
         FavoriteEventIds = Can(Permission.ManageFavorites)
@@ -1736,6 +2276,10 @@
         Metrics = Can(Permission.ViewAnalytics)
             ? EventsService.GetDashboardMetrics()
             : new DashboardMetrics();
+
+        AnalyticsReports = Can(Permission.ViewAnalytics)
+            ? EventsService.GetAnalyticsReports(ReportFrom, ReportTo, ReportHorizonMonths)
+            : new AnalyticsReportBundle();
 
         AuditLog = Can(Permission.ViewAuditLog)
             ? EventsService.GetAuditLog(120)
@@ -1828,6 +2372,8 @@
         SelectedMapEvent = cityEvent;
         SelectedDate = cityEvent.Date;
         CurrentMonthDate = new DateOnly(cityEvent.Date.Year, cityEvent.Date.Month, 1);
+        AiInsightText = string.Empty;
+        AiInsightEventId = cityEvent.Id;
     }
 
     private void FindNearby()
@@ -1909,6 +2455,13 @@
     private void MarkRead(int notificationId)
     {
         EventsService.MarkNotificationRead(notificationId, CurrentEmail);
+        RefreshData();
+    }
+
+    private void DeleteNotification(int notificationId)
+    {
+        var result = EventsService.DeleteNotification(notificationId, CurrentEmail);
+        NotificationMessage = result.Message;
         RefreshData();
     }
 
@@ -2002,6 +2555,13 @@
         RefreshData();
     }
 
+    private void DeleteComment(int commentId)
+    {
+        var result = EventsService.DeleteComment(commentId, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
     private void ModerateReview(int reviewId, bool hide)
     {
         var result = EventsService.ModerateReview(reviewId, hide, CurrentEmail);
@@ -2009,29 +2569,165 @@
         RefreshData();
     }
 
+    private void DeleteReview(int reviewId)
+    {
+        var result = EventsService.DeleteReview(reviewId, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
     private void CreateDraftEvent()
     {
-        var result = EventsService.CreateEventDraft(OrganizerDraft, CurrentEmail, CurrentName);
+        var result = EditingEventId.HasValue
+            ? EventsService.UpdateEventDraft(EditingEventId.Value, OrganizerDraft, CurrentEmail, CurrentName)
+            : EventsService.CreateEventDraft(OrganizerDraft, CurrentEmail, CurrentName);
         OrganizerMessage = result.Message;
 
         if (result.Success)
         {
-            OrganizerDraft = new OrganizerEventDraftFormModel
-            {
-                IsFree = true,
-                AllowComments = true,
-                AllowReviews = true,
-                AllowGroupRegistration = true,
-                WaitlistEnabled = true
-            };
+            ResetOrganizerDraft();
         }
 
         RefreshData();
     }
 
+    private void StartEditingOrganizerEvent(int eventId)
+    {
+        var cityEvent = OrganizerEvents.FirstOrDefault(x => x.Id == eventId);
+        if (cityEvent is null)
+        {
+            OrganizerMessage = "Событие не найдено.";
+            return;
+        }
+
+        EditingEventId = eventId;
+        OrganizerDraft = new OrganizerEventDraftFormModel
+        {
+            Title = cityEvent.Title,
+            ShortDescription = cityEvent.ShortDescription,
+            FullDescription = cityEvent.FullDescription,
+            Category = cityEvent.Category,
+            TagsCsv = string.Join(", ", cityEvent.Tags),
+            District = cityEvent.District,
+            Format = cityEvent.Format,
+            AgeRestriction = cityEvent.AgeRestriction,
+            AccessibilityLabel = cityEvent.AccessibilityLabel,
+            Date = cityEvent.Date,
+            Time = cityEvent.Time,
+            Place = cityEvent.Place,
+            VenueId = cityEvent.VenueId,
+            Latitude = cityEvent.Latitude,
+            Longitude = cityEvent.Longitude,
+            Capacity = cityEvent.Capacity,
+            PlannedAttendance = cityEvent.PlannedAttendance > 0 ? cityEvent.PlannedAttendance : cityEvent.Capacity,
+            RegistrationLimitPerUser = cityEvent.RegistrationLimitPerUser,
+            RegistrationDeadline = cityEvent.RegistrationDeadline,
+            IsFree = cityEvent.Price <= 0,
+            Price = cityEvent.Price,
+            IsRecurring = cityEvent.IsRecurring,
+            RecurrenceRule = cityEvent.RecurrenceRule,
+            ContactInfo = cityEvent.ContactInfo,
+            ExternalLink = cityEvent.ExternalLink,
+            CoverImageUrl = cityEvent.CoverImageUrl,
+            PosterUrl = cityEvent.Assets.FirstOrDefault(x => x.Kind == EventAssetKind.Poster)?.Url ?? string.Empty,
+            ProgramPdfUrl = cityEvent.Assets.FirstOrDefault(x => x.Kind == EventAssetKind.ProgramPdf)?.Url ?? string.Empty,
+            DirectionsSchemeUrl = cityEvent.Assets.FirstOrDefault(x => x.Kind == EventAssetKind.DirectionsScheme)?.Url ?? string.Empty,
+            VolunteerInstructionsUrl = cityEvent.Assets.FirstOrDefault(x => x.Kind == EventAssetKind.VolunteerInstruction)?.Url ?? string.Empty,
+            GalleryUrlsCsv = string.Join(", ", cityEvent.GalleryImageUrls.Concat(cityEvent.Assets.Where(x => x.Kind == EventAssetKind.GalleryImage).Select(x => x.Url)).Distinct()),
+            AllowComments = cityEvent.AllowComments,
+            AllowReviews = cityEvent.AllowReviews,
+            AllowGroupRegistration = cityEvent.AllowGroupRegistration,
+            RequiresApproval = cityEvent.RequiresApproval,
+            WaitlistEnabled = cityEvent.WaitlistEnabled,
+            ParticipationRules = cityEvent.ParticipationRules,
+            CancellationPolicy = cityEvent.CancellationPolicy,
+            DataPolicy = cityEvent.DataPolicy
+        };
+    }
+
+    private void CancelEditingOrganizerEvent()
+    {
+        ResetOrganizerDraft();
+    }
+
+    private void ResetOrganizerDraft()
+    {
+        EditingEventId = null;
+        OrganizerUploadMessage = string.Empty;
+        OrganizerDraft = new OrganizerEventDraftFormModel
+        {
+            IsFree = true,
+            AllowComments = true,
+            AllowReviews = true,
+            AllowGroupRegistration = true,
+            WaitlistEnabled = true
+        };
+    }
+
+    private async Task UploadCoverFile(InputFileChangeEventArgs args) =>
+        await ReplaceUploadedFile(args, "covers", OrganizerDraft.CoverImageUrl, url => OrganizerDraft.CoverImageUrl = url);
+
+    private async Task UploadPosterFile(InputFileChangeEventArgs args) =>
+        await ReplaceUploadedFile(args, "posters", OrganizerDraft.PosterUrl, url => OrganizerDraft.PosterUrl = url);
+
+    private async Task UploadProgramFile(InputFileChangeEventArgs args) =>
+        await ReplaceUploadedFile(args, "programs", OrganizerDraft.ProgramPdfUrl, url => OrganizerDraft.ProgramPdfUrl = url);
+
+    private async Task UploadDirectionsFile(InputFileChangeEventArgs args) =>
+        await ReplaceUploadedFile(args, "directions", OrganizerDraft.DirectionsSchemeUrl, url => OrganizerDraft.DirectionsSchemeUrl = url);
+
+    private async Task UploadVolunteerInstructionsFile(InputFileChangeEventArgs args) =>
+        await ReplaceUploadedFile(args, "volunteers", OrganizerDraft.VolunteerInstructionsUrl, url => OrganizerDraft.VolunteerInstructionsUrl = url);
+
+    private async Task UploadGalleryFiles(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var maxBytes = Math.Max(1, SystemSettings.MaxFileUploadMb) * 1024L * 1024L;
+            var existing = OrganizerDraft.GalleryUrlsCsv
+                .Split([',', '\n', '\r', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .ToList();
+
+            foreach (var file in args.GetMultipleFiles())
+            {
+                existing.Add(await FileStorage.SaveBrowserFileAsync(file, "gallery", maxBytes));
+            }
+
+            OrganizerDraft.GalleryUrlsCsv = string.Join(", ", existing.Distinct(StringComparer.OrdinalIgnoreCase));
+            OrganizerUploadMessage = "Файлы галереи загружены.";
+        }
+        catch (Exception ex)
+        {
+            OrganizerUploadMessage = $"Ошибка загрузки: {ex.Message}";
+        }
+    }
+
+    private async Task ReplaceUploadedFile(InputFileChangeEventArgs args, string folder, string currentUrl, Action<string> applyUrl)
+    {
+        try
+        {
+            var maxBytes = Math.Max(1, SystemSettings.MaxFileUploadMb) * 1024L * 1024L;
+            var url = await FileStorage.SaveBrowserFileAsync(args.File, folder, maxBytes);
+            FileStorage.DeleteIfLocal(currentUrl);
+            applyUrl(url);
+            OrganizerUploadMessage = $"Файл \"{args.File.Name}\" загружен.";
+        }
+        catch (Exception ex)
+        {
+            OrganizerUploadMessage = $"Ошибка загрузки: {ex.Message}";
+        }
+    }
+
     private void SendToModeration(int eventId)
     {
         var result = EventsService.SubmitEventForModeration(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        RefreshData();
+    }
+
+    private void StartEvent(int eventId)
+    {
+        var result = EventsService.StartEvent(eventId, CurrentEmail);
         OrganizerMessage = result.Message;
         RefreshData();
     }
@@ -2078,6 +2774,18 @@
         RefreshData();
     }
 
+    private void DeleteOrganizerEvent(int eventId)
+    {
+        var result = EventsService.DeleteEvent(eventId, CurrentEmail);
+        OrganizerMessage = result.Message;
+        if (EditingEventId == eventId)
+        {
+            ResetOrganizerDraft();
+        }
+
+        RefreshData();
+    }
+
     private void SelectOrganizerEvent(int eventId)
     {
         SelectedOrganizerEventId = eventId;
@@ -2100,6 +2808,23 @@
 
         ExportCsvContent = EventsService.BuildParticipantsCsv(SelectedOrganizerEventId.Value, CurrentEmail);
         ExportSpreadsheetContent = EventsService.BuildParticipantsSpreadsheetText(SelectedOrganizerEventId.Value, CurrentEmail);
+    }
+
+    private void ApplyAnalyticsPeriod()
+    {
+        if (ReportFrom > ReportTo)
+        {
+            (ReportFrom, ReportTo) = (ReportTo, ReportFrom);
+        }
+
+        RefreshData();
+    }
+
+    private void BuildAnalyticsExports(AnalyticsReportKind reportKind)
+    {
+        AnalyticsExportName = reportKind.ToString().ToLowerInvariant();
+        AnalyticsCsvContent = EventsService.BuildAnalyticsCsv(reportKind, ReportFrom, ReportTo, ReportHorizonMonths, CurrentEmail);
+        AnalyticsSpreadsheetContent = EventsService.BuildAnalyticsSpreadsheetText(reportKind, ReportFrom, ReportTo, ReportHorizonMonths, CurrentEmail);
     }
 
     private void SendAnnouncement()
@@ -2160,11 +2885,24 @@
         RefreshData();
     }
 
+    private void DeleteReport(int reportId)
+    {
+        var result = EventsService.DeleteReport(reportId, CurrentEmail);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
     private void AssignRole()
     {
         var result = EventsService.AssignRole(CurrentEmail, AdminTargetEmail, AdminAssignedRole);
         AdminMessage = result.Message;
         RefreshData();
+    }
+
+    private void SelectAdminUser(string email, AppRole role)
+    {
+        AdminTargetEmail = email;
+        AdminAssignedRole = role;
     }
 
     private void BlockUser()
@@ -2181,6 +2919,23 @@
         RefreshData();
     }
 
+    private void DeleteUser()
+    {
+        DeleteUser(AdminTargetEmail);
+    }
+
+    private void DeleteUser(string email)
+    {
+        var result = EventsService.DeleteUser(CurrentEmail, email);
+        AdminMessage = result.Message;
+        if (result.Success && string.Equals(AdminTargetEmail, email, StringComparison.OrdinalIgnoreCase))
+        {
+            AdminTargetEmail = string.Empty;
+        }
+
+        RefreshData();
+    }
+
     private void AddCategory()
     {
         var result = EventsService.AddCategory(CurrentEmail, NewCategory);
@@ -2191,6 +2946,20 @@
             NewCategory = string.Empty;
         }
 
+        RefreshData();
+    }
+
+    private void RenameCategory()
+    {
+        var result = EventsService.RenameCategory(CurrentEmail, CategorySource, CategoryTarget);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void DeleteCategory()
+    {
+        var result = EventsService.DeleteCategory(CurrentEmail, CategorySource);
+        AdminMessage = result.Message;
         RefreshData();
     }
 
@@ -2207,6 +2976,20 @@
         RefreshData();
     }
 
+    private void RenameTag()
+    {
+        var result = EventsService.RenameTag(CurrentEmail, TagSource, TagTarget);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void DeleteTag()
+    {
+        var result = EventsService.DeleteTag(CurrentEmail, TagSource);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
     private void AddDistrict()
     {
         var result = EventsService.AddDistrict(CurrentEmail, NewDistrict);
@@ -2220,27 +3003,87 @@
         RefreshData();
     }
 
-    private void AddVenue()
+    private void RenameDistrict()
+    {
+        var result = EventsService.RenameDistrict(CurrentEmail, DistrictSource, DistrictTarget);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void DeleteDistrict()
+    {
+        var result = EventsService.DeleteDistrict(CurrentEmail, DistrictSource);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
+    private void SaveVenue()
     {
         var venue = new Venue
         {
+            Id = EditingVenueId ?? 0,
             Name = AdminNewVenue.Name,
             Address = AdminNewVenue.Address,
             District = AdminNewVenue.District,
             Capacity = AdminNewVenue.Capacity,
             Description = AdminNewVenue.Description,
             IsAccessible = AdminNewVenue.IsAccessible,
-            IsPublic = true,
+            IsPublic = EditingVenueId.HasValue ? AdminNewVenue.IsPublic : true,
             Latitude = AdminNewVenue.Latitude,
             Longitude = AdminNewVenue.Longitude
         };
 
-        var result = EventsService.AddVenue(CurrentEmail, venue);
+        var result = EditingVenueId.HasValue
+            ? EventsService.UpdateVenue(CurrentEmail, venue)
+            : EventsService.AddVenue(CurrentEmail, venue);
         AdminMessage = result.Message;
 
         if (result.Success)
         {
-            AdminNewVenue = new Venue();
+            ResetVenueEditor();
+        }
+
+        RefreshData();
+    }
+
+    private void StartEditingVenue(int venueId)
+    {
+        var venue = AllVenuesForAdmin.FirstOrDefault(x => x.Id == venueId);
+        if (venue is null)
+        {
+            AdminMessage = "Площадка не найдена.";
+            return;
+        }
+
+        EditingVenueId = venueId;
+        AdminNewVenue = new Venue
+        {
+            Id = venue.Id,
+            Name = venue.Name,
+            Address = venue.Address,
+            District = venue.District,
+            Description = venue.Description,
+            Capacity = venue.Capacity,
+            IsAccessible = venue.IsAccessible,
+            IsPublic = venue.IsPublic,
+            Latitude = venue.Latitude,
+            Longitude = venue.Longitude
+        };
+    }
+
+    private void ResetVenueEditor()
+    {
+        EditingVenueId = null;
+        AdminNewVenue = new Venue();
+    }
+
+    private void DeleteVenue(int venueId)
+    {
+        var result = EventsService.DeleteVenue(CurrentEmail, venueId);
+        AdminMessage = result.Message;
+        if (EditingVenueId == venueId)
+        {
+            ResetVenueEditor();
         }
 
         RefreshData();
@@ -2251,6 +3094,24 @@
         var result = EventsService.ToggleVenueVisibility(CurrentEmail, venueId);
         AdminMessage = result.Message;
         RefreshData();
+    }
+
+    private void UseCategory(string value)
+    {
+        CategorySource = value;
+        CategoryTarget = value;
+    }
+
+    private void UseTag(string value)
+    {
+        TagSource = value;
+        TagTarget = value;
+    }
+
+    private void UseDistrict(string value)
+    {
+        DistrictSource = value;
+        DistrictTarget = value;
     }
 
     private void ApproveVenueProposal(int proposalId)
@@ -2267,11 +3128,54 @@
         RefreshData();
     }
 
+    private void DeleteVenueProposal(int proposalId)
+    {
+        var result = EventsService.DeleteVenueProposal(CurrentEmail, proposalId);
+        AdminMessage = result.Message;
+        RefreshData();
+    }
+
     private void SaveSystemSettings()
     {
         var result = EventsService.UpdateSystemSettings(CurrentEmail, SystemSettings);
         AdminMessage = result.Message;
         RefreshData();
+    }
+
+    private async Task LoadAiInsight()
+    {
+        if (SelectedMapEvent is null)
+        {
+            return;
+        }
+
+        AiInsightBusy = true;
+        AiInsightEventId = SelectedMapEvent.Id;
+
+        try
+        {
+            AiInsightText = await AiService.BuildEventInsightAsync(SelectedMapEvent, CategorySubscriptions);
+        }
+        finally
+        {
+            AiInsightBusy = false;
+        }
+    }
+
+    private static string BuildMapUrl(double latitude, double longitude)
+    {
+        var latDiff = 0.03;
+        var lonDiff = 0.06;
+
+        var bbox = string.Create(
+            provider: System.Globalization.CultureInfo.InvariantCulture,
+            $"{longitude - lonDiff:F5}%2C{latitude - latDiff:F5}%2C{longitude + lonDiff:F5}%2C{latitude + latDiff:F5}");
+
+        var marker = string.Create(
+            provider: System.Globalization.CultureInfo.InvariantCulture,
+            $"{latitude:F5}%2C{longitude:F5}");
+
+        return $"https://www.openstreetmap.org/export/embed.html?bbox={bbox}&layer=mapnik&marker={marker}";
     }
 
     private static string RoleLabel(AppRole role) => role switch
@@ -2323,9 +3227,10 @@
     {
         EventStatus.Draft => "Черновик",
         EventStatus.SubmittedForReview => "На модерации",
-        EventStatus.Published => "Опубликовано",
+        EventStatus.Published => "Планируется",
+        EventStatus.InProgress => "Идет",
         EventStatus.Cancelled => "Отменено",
-        EventStatus.Rescheduled => "Перенесено",
+        EventStatus.Rescheduled => "Планируется (перенесено)",
         EventStatus.Completed => "Завершено",
         EventStatus.Archived => "Архив",
         EventStatus.Rejected => "Отклонено",
@@ -2367,6 +3272,17 @@
         EventFormat.Online => "Онлайн",
         EventFormat.Hybrid => "Гибрид",
         _ => format.ToString()
+    };
+
+    private static string AssetKindLabel(EventAssetKind kind) => kind switch
+    {
+        EventAssetKind.ProgramPdf => "PDF-программа",
+        EventAssetKind.DirectionsScheme => "Схема проезда",
+        EventAssetKind.Poster => "Афиша",
+        EventAssetKind.VolunteerInstruction => "Инструкция волонтерам",
+        EventAssetKind.GalleryImage => "Галерея",
+        EventAssetKind.GenericDocument => "Документ",
+        _ => kind.ToString()
     };
 
     private string PriceLabel(CityEvent cityEvent) =>

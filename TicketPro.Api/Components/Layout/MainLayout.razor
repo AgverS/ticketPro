@@ -1,18 +1,97 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Nav
+@inject PortalSessionService Session
 
-<div class="bg-grid"></div>
+<div class="site-shell">
+    <header class="site-header">
+        <div class="container topbar">
+            <div class="topbar-block">
+                <a class="brand-link" href="/">
+                    <span class="brand-mark">TP</span>
+                    <span class="brand-text">
+                        <strong>TicketPro</strong>
+                        <small>Городские события</small>
+                    </span>
+                </a>
 
-<header class="site-header">
-    <div class="container header-row">
-        <div class="brand">CityPulse C#</div>
-        <nav class="nav">
-            <a href="#calendar">Календарь</a>
-            <a href="#register">Регистрация</a>
-            <a href="#map">Карта</a>
-        </nav>
-    </div>
-</header>
+                @if (Session.IsAuthenticated)
+                {
+                    <div class="role-chip">@RoleLabel(Session.CurrentRole): @Session.CurrentName</div>
+                }
+            </div>
 
-<main>
-    @Body
-</main>
+            <nav class="nav">
+                <NavLink href="/" Match="NavLinkMatch.All">Главная</NavLink>
+                <NavLink href="/events">События</NavLink>
+                @if (!Session.IsAuthenticated)
+                {
+                    <NavLink href="/login">Вход</NavLink>
+                    <NavLink href="/register">Регистрация</NavLink>
+                }
+                else
+                {
+                    <NavLink href="/cabinet">Кабинет</NavLink>
+                    <button class="nav-button" type="button" @onclick="Logout">Выйти</button>
+                }
+            </nav>
+        </div>
+    </header>
+
+    <main class="page-main">
+        @Body
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-grid">
+            <div>
+                <strong>TicketPro</strong>
+                <p class="meta">Платформа для участников, организаторов и администраторов городских мероприятий.</p>
+            </div>
+            <div>
+                <strong>Навигация</strong>
+                <div class="footer-links">
+                    <a href="/">Главная</a>
+                    <a href="/events">Каталог событий</a>
+                    <a href="/login">Авторизация</a>
+                    <a href="/register">Регистрация</a>
+                </div>
+            </div>
+            <div>
+                <strong>Кабинет</strong>
+                <div class="footer-links">
+                    <a href="@Session.GetDashboardUrl()">Перейти в кабинет</a>
+                    <a href="/legacy">Технический экран</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+    }
+
+    private void Logout()
+    {
+        Session.SignOut();
+        Nav.NavigateTo("/");
+    }
+
+    private static string RoleLabel(AppRole role) => role switch
+    {
+        AppRole.User => "Участник",
+        AppRole.Organizer => "Организатор",
+        AppRole.Admin => "Администратор",
+        _ => "Гость"
+    };
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+    }
+}

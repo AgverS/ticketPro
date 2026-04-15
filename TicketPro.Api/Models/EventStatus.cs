@@ -5,6 +5,7 @@ public enum EventStatus
     Draft,
     SubmittedForReview,
     Published,
+    InProgress,
     Cancelled,
     Rescheduled,
     Completed,

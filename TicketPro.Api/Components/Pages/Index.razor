@@ -1,0 +1,62 @@
+@page "/"
+@inject PortalSessionService Session
+
+<PageTitle>TicketPro</PageTitle>
+
+<section class="landing-hero">
+    <div class="container landing-grid">
+        <div class="landing-copy">
+            <p class="eyebrow">Городская event-платформа</p>
+            <h1>События города в одном сервисе: поиск, участие, организация и администрирование</h1>
+            <p class="lead">
+                Участники видят карту и календарь, организаторы управляют мероприятиями и заявками, администраторы ведут справочники, права и отчетность.
+            </p>
+            <div class="hero-actions">
+                <a class="btn" href="/events">Смотреть события</a>
+                @if (!Session.IsAuthenticated)
+                {
+                    <a class="btn btn-ghost" href="/register">Создать аккаунт</a>
+                }
+                else
+                {
+                    <a class="btn btn-ghost" href="@Session.GetDashboardUrl()">Открыть кабинет</a>
+                }
+            </div>
+        </div>
+
+        <div class="hero-panel">
+            <div class="hero-metric">
+                <strong>3 роли</strong>
+                <span>участник, организатор, администратор</span>
+            </div>
+            <div class="hero-metric">
+                <strong>Карта + календарь</strong>
+                <span>просмотр событий в привычных форматах</span>
+            </div>
+            <div class="hero-metric">
+                <strong>Аналитика</strong>
+                <span>отчеты и экспорт в Office-совместимые форматы</span>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="container feature-section">
+    <div class="section-head">
+        <h2>Как устроен сервис</h2>
+    </div>
+    <div class="feature-grid">
+        <article class="feature-card">
+            <h3>Участнику</h3>
+            <p>Каталог событий, карта города, календарная сетка, детальные карточки, регистрация, уведомления и история посещений.</p>
+        </article>
+        <article class="feature-card">
+            <h3>Организатору</h3>
+            <p>Создание и редактирование карточек, загрузка медиа и документов, работа с координатами, рассылки и список заявок.</p>
+        </article>
+        <article class="feature-card">
+            <h3>Администратору</h3>
+            <p>Справочники, площадки, права доступа, модерация контента, мониторинг действий и аналитическая отчетность.</p>
+        </article>
+    </div>
+</section>

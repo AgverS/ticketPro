@@ -1,0 +1,52 @@
+@page "/login"
+@inject CityEventsService EventsService
+@inject PortalSessionService Session
+@inject NavigationManager Nav
+
+<PageTitle>Вход</PageTitle>
+
+<section class="auth-page">
+    <div class="container auth-shell">
+        <div class="auth-intro">
+            <p class="eyebrow">Авторизация</p>
+            <h1>Вход в систему</h1>
+            <p class="lead">После входа вы попадете в кабинет своей роли.</p>
+            <p class="meta">Демо: `user@citypulse.local / user123`, `organizer@citypulse.local / organizer123`, `admin@citypulse.local / admin123`</p>
+        </div>
+
+        <EditForm Model="Form" OnValidSubmit="Submit" class="auth-card">
+            <DataAnnotationsValidator />
+            <label>
+                Email
+                <InputText @bind-Value="Form.Email" />
+                <ValidationMessage For="() => Form.Email" />
+            </label>
+            <label>
+                Пароль
+                <InputText @bind-Value="Form.Password" type="password" />
+                <ValidationMessage For="() => Form.Password" />
+            </label>
+            <button class="btn" type="submit">Войти</button>
+            <p class="form-message">@Message</p>
+            <a class="auth-link" href="/register">Нет аккаунта? Зарегистрироваться</a>
+        </EditForm>
+    </div>
+</section>
+
+@code {
+    private LoginFormModel Form { get; set; } = new();
+    private string Message { get; set; } = string.Empty;
+
+    private void Submit()
+    {
+        var result = EventsService.Login(Form);
+        Message = result.Message;
+        if (!result.Success || result.User is null)
+        {
+            return;
+        }
+
+        Session.SignIn(result.User);
+        Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
+    }
+}

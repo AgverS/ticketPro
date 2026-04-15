@@ -1,21 +1,36 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 using TicketPro.Api.Authorization;
+using TicketPro.Api.Data;
 using TicketPro.Api.Models;
 
 namespace TicketPro.Api.Services;
 
 public sealed class CityEventsService
 {
-    private readonly object _lock = new();
+    private const int PlatformStateId = 1;
 
-    private readonly List<CityEvent> _events;
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = false,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private readonly object _lock = new();
+    private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly LocalFileStorageService _fileStorageService;
+    private readonly ILogger<CityEventsService> _logger;
+
+    private readonly List<CityEvent> _events = [];
     private readonly List<ParticipantRegistration> _registrations = [];
-    private readonly List<UserAccount> _users;
+    private readonly List<UserAccount> _users = [];
     private readonly Dictionary<string, UserNotificationSettings> _notificationSettingsByEmail = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<UserNotification> _notifications = [];
     private readonly Dictionary<string, HashSet<int>> _favoritesByUser = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<string>> _subscriptionsByUser = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<Venue> _venues;
+    private readonly List<Venue> _venues = [];
     private readonly List<VenueProposal> _venueProposals = [];
     private readonly List<EventComment> _comments = [];
     private readonly List<EventReview> _reviews = [];
@@ -38,25 +53,314 @@ public sealed class CityEventsService
     private int _nextNotificationId = 1;
     private int _nextAuditId = 1;
     private int _nextUserId;
+    private bool _suspendPersistence;
+    private bool _databaseAvailable = true;
 
-    public CityEventsService()
+    public CityEventsService(
+        IDbContextFactory<AppDbContext> dbContextFactory,
+        LocalFileStorageService fileStorageService,
+        ILogger<CityEventsService> logger)
     {
-        _venues = SeedVenues();
-        _events = SeedEvents();
-        _users = SeedUsers();
-        SeedReports();
-        IndexDirectories();
+        _dbContextFactory = dbContextFactory;
+        _fileStorageService = fileStorageService;
+        _logger = logger;
+        LoadState();
+    }
 
-        _nextEventId = _events.Max(x => x.Id) + 1;
-        _nextVenueId = _venues.Max(x => x.Id) + 1;
-        _nextUserId = _users.Max(x => x.Id) + 1;
-
-        foreach (var user in _users)
+    private void LoadState()
+    {
+        lock (_lock)
         {
-            _notificationSettingsByEmail[user.Email] = new UserNotificationSettings();
+            try
+            {
+                using var dbContext = _dbContextFactory.CreateDbContext();
+                var record = dbContext.PlatformStates
+                    .AsNoTracking()
+                    .SingleOrDefault(x => x.Id == PlatformStateId);
+
+                _suspendPersistence = true;
+
+                try
+                {
+                    if (record is null || string.IsNullOrWhiteSpace(record.PayloadJson))
+                    {
+                        SeedStateUnsafe();
+                    }
+                    else
+                    {
+                        var snapshot = JsonSerializer.Deserialize<PlatformStateSnapshot>(record.PayloadJson, JsonOptions);
+                        if (snapshot is null)
+                        {
+                            SeedStateUnsafe();
+                        }
+                        else
+                        {
+                            RestoreStateUnsafe(snapshot);
+                        }
+                    }
+                }
+                finally
+                {
+                    _suspendPersistence = false;
+                }
+
+                if (record is null)
+                {
+                    AddAudit("system@citypulse.local", AppRole.Admin, "SeedData", "System", 0, "Инициализированы демо-данные платформы.");
+                }
+            }
+            catch (Exception exception)
+            {
+                _databaseAvailable = false;
+                _suspendPersistence = true;
+                SeedStateUnsafe();
+                _suspendPersistence = false;
+                _logger.LogWarning(exception, "Platform state storage is unavailable. Falling back to in-memory state.");
+            }
+        }
+    }
+
+    private void RestoreStateUnsafe(PlatformStateSnapshot snapshot)
+    {
+        _events.Clear();
+        _events.AddRange(snapshot.Events);
+
+        _registrations.Clear();
+        _registrations.AddRange(snapshot.Registrations);
+
+        _users.Clear();
+        _users.AddRange(snapshot.Users);
+
+        _notificationSettingsByEmail.Clear();
+        foreach (var pair in snapshot.NotificationSettingsByEmail)
+        {
+            _notificationSettingsByEmail[NormalizeEmail(pair.Key)] = pair.Value;
         }
 
-        AddAudit("system@citypulse.local", AppRole.Admin, "SeedData", "System", 0, "Инициализированы демо-данные платформы.");
+        _notifications.Clear();
+        _notifications.AddRange(snapshot.Notifications);
+
+        _favoritesByUser.Clear();
+        foreach (var pair in snapshot.FavoriteEventIdsByUser)
+        {
+            _favoritesByUser[NormalizeEmail(pair.Key)] = [.. pair.Value];
+        }
+
+        _subscriptionsByUser.Clear();
+        foreach (var pair in snapshot.CategorySubscriptionsByUser)
+        {
+            _subscriptionsByUser[NormalizeEmail(pair.Key)] = new HashSet<string>(pair.Value, StringComparer.OrdinalIgnoreCase);
+        }
+
+        _venues.Clear();
+        _venues.AddRange(snapshot.Venues);
+
+        _venueProposals.Clear();
+        _venueProposals.AddRange(snapshot.VenueProposals);
+
+        _comments.Clear();
+        _comments.AddRange(snapshot.Comments);
+
+        _reviews.Clear();
+        _reviews.AddRange(snapshot.Reviews);
+
+        _reports.Clear();
+        _reports.AddRange(snapshot.Reports);
+
+        _auditLog.Clear();
+        _auditLog.AddRange(snapshot.AuditLog);
+
+        _categories.Clear();
+        _categories.UnionWith(snapshot.Categories);
+
+        _districts.Clear();
+        _districts.UnionWith(snapshot.Districts);
+
+        _tags.Clear();
+        _tags.UnionWith(snapshot.Tags);
+
+        _systemSettings = snapshot.SystemSettings ?? new SystemSettingsModel();
+
+        IndexDirectories();
+        EnsureNotificationSettingsUnsafe();
+        EnsureEventAssetsUnsafe();
+
+        _nextEventId = Math.Max(snapshot.NextEventId, NextId(_events.Select(x => x.Id)));
+        _nextRegistrationId = Math.Max(snapshot.NextRegistrationId, NextId(_registrations.Select(x => x.Id)));
+        _nextVenueId = Math.Max(snapshot.NextVenueId, NextId(_venues.Select(x => x.Id)));
+        _nextVenueProposalId = Math.Max(snapshot.NextVenueProposalId, NextId(_venueProposals.Select(x => x.Id)));
+        _nextCommentId = Math.Max(snapshot.NextCommentId, NextId(_comments.Select(x => x.Id)));
+        _nextReviewId = Math.Max(snapshot.NextReviewId, NextId(_reviews.Select(x => x.Id)));
+        _nextReportId = Math.Max(snapshot.NextReportId, NextId(_reports.Select(x => x.Id)));
+        _nextNotificationId = Math.Max(snapshot.NextNotificationId, NextId(_notifications.Select(x => x.Id)));
+        _nextAuditId = Math.Max(snapshot.NextAuditId, NextId(_auditLog.Select(x => x.Id)));
+        _nextUserId = Math.Max(snapshot.NextUserId, NextId(_users.Select(x => x.Id)));
+    }
+
+    private void SeedStateUnsafe()
+    {
+        _events.Clear();
+        _events.AddRange(SeedEvents());
+
+        _registrations.Clear();
+        _registrations.AddRange(SeedRegistrations());
+
+        _users.Clear();
+        _users.AddRange(SeedUsers());
+
+        _notificationSettingsByEmail.Clear();
+        foreach (var pair in SeedNotificationSettings())
+        {
+            _notificationSettingsByEmail[pair.Key] = pair.Value;
+        }
+
+        _notifications.Clear();
+        _notifications.AddRange(SeedNotifications());
+
+        _favoritesByUser.Clear();
+        foreach (var pair in SeedFavorites())
+        {
+            _favoritesByUser[pair.Key] = pair.Value;
+        }
+
+        _subscriptionsByUser.Clear();
+        foreach (var pair in SeedSubscriptions())
+        {
+            _subscriptionsByUser[pair.Key] = pair.Value;
+        }
+
+        _venues.Clear();
+        _venues.AddRange(SeedVenues());
+
+        _venueProposals.Clear();
+        _comments.Clear();
+        _comments.AddRange(SeedComments());
+
+        _reviews.Clear();
+        _reviews.AddRange(SeedReviews());
+
+        _reports.Clear();
+        SeedReports();
+
+        _auditLog.Clear();
+        _categories.Clear();
+        _districts.Clear();
+        _tags.Clear();
+        _systemSettings = new SystemSettingsModel();
+
+        IndexDirectories();
+        EnsureNotificationSettingsUnsafe();
+        EnsureEventAssetsUnsafe();
+
+        _nextEventId = NextId(_events.Select(x => x.Id));
+        _nextRegistrationId = NextId(_registrations.Select(x => x.Id));
+        _nextVenueId = NextId(_venues.Select(x => x.Id));
+        _nextVenueProposalId = NextId(_venueProposals.Select(x => x.Id));
+        _nextCommentId = NextId(_comments.Select(x => x.Id));
+        _nextReviewId = NextId(_reviews.Select(x => x.Id));
+        _nextReportId = NextId(_reports.Select(x => x.Id));
+        _nextNotificationId = NextId(_notifications.Select(x => x.Id));
+        _nextAuditId = NextId(_auditLog.Select(x => x.Id));
+        _nextUserId = NextId(_users.Select(x => x.Id));
+    }
+
+    private void PersistStateUnsafe()
+    {
+        if (_suspendPersistence || !_databaseAvailable)
+        {
+            return;
+        }
+
+        try
+        {
+            using var dbContext = _dbContextFactory.CreateDbContext();
+            var record = dbContext.PlatformStates.SingleOrDefault(x => x.Id == PlatformStateId);
+            var payloadJson = JsonSerializer.Serialize(BuildSnapshotUnsafe(), JsonOptions);
+
+            if (record is null)
+            {
+                dbContext.PlatformStates.Add(new PlatformStateRecord
+                {
+                    Id = PlatformStateId,
+                    PayloadJson = payloadJson,
+                    UpdatedAtUtc = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                record.PayloadJson = payloadJson;
+                record.UpdatedAtUtc = DateTime.UtcNow;
+            }
+
+            dbContext.SaveChanges();
+        }
+        catch (Exception exception)
+        {
+            _databaseAvailable = false;
+            _logger.LogWarning(exception, "Platform state persistence is unavailable. Changes will remain only in memory.");
+        }
+    }
+
+    private PlatformStateSnapshot BuildSnapshotUnsafe()
+    {
+        return new PlatformStateSnapshot
+        {
+            Events = [.. _events],
+            Registrations = [.. _registrations],
+            Users = [.. _users],
+            NotificationSettingsByEmail = _notificationSettingsByEmail.ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase),
+            Notifications = [.. _notifications],
+            FavoriteEventIdsByUser = _favoritesByUser.ToDictionary(x => x.Key, x => x.Value.OrderBy(id => id).ToList(), StringComparer.OrdinalIgnoreCase),
+            CategorySubscriptionsByUser = _subscriptionsByUser.ToDictionary(x => x.Key, x => x.Value.OrderBy(value => value).ToList(), StringComparer.OrdinalIgnoreCase),
+            Venues = [.. _venues],
+            VenueProposals = [.. _venueProposals],
+            Comments = [.. _comments],
+            Reviews = [.. _reviews],
+            Reports = [.. _reports],
+            AuditLog = [.. _auditLog],
+            Categories = _categories.OrderBy(x => x).ToList(),
+            Districts = _districts.OrderBy(x => x).ToList(),
+            Tags = _tags.OrderBy(x => x).ToList(),
+            SystemSettings = _systemSettings,
+            NextEventId = _nextEventId,
+            NextRegistrationId = _nextRegistrationId,
+            NextVenueId = _nextVenueId,
+            NextVenueProposalId = _nextVenueProposalId,
+            NextCommentId = _nextCommentId,
+            NextReviewId = _nextReviewId,
+            NextReportId = _nextReportId,
+            NextNotificationId = _nextNotificationId,
+            NextAuditId = _nextAuditId,
+            NextUserId = _nextUserId
+        };
+    }
+
+    private void EnsureNotificationSettingsUnsafe()
+    {
+        foreach (var user in _users)
+        {
+            if (!_notificationSettingsByEmail.ContainsKey(user.Email))
+            {
+                _notificationSettingsByEmail[user.Email] = new UserNotificationSettings();
+            }
+        }
+    }
+
+    private void EnsureEventAssetsUnsafe()
+    {
+        foreach (var cityEvent in _events)
+        {
+            cityEvent.Assets ??= [];
+            cityEvent.GalleryImageUrls ??= [];
+            cityEvent.Tags ??= [];
+            cityEvent.Sessions ??= [];
+        }
+    }
+
+    private static int NextId(IEnumerable<int> values)
+    {
+        var max = values.DefaultIfEmpty(0).Max();
+        return max + 1;
     }
 
     public AuthResult RegisterAccount(RegisterUserFormModel form)
@@ -217,6 +521,42 @@ public sealed class CityEventsService
         }
     }
 
+    public OperationResult DeleteUser(string adminEmail, string targetEmail)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав для удаления пользователя.");
+            }
+
+            var normalized = NormalizeEmail(targetEmail);
+            var target = _users.FirstOrDefault(x => x.Email.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                return OperationResult.Fail("Пользователь не найден.");
+            }
+
+            if (_events.Any(x => x.OrganizerEmail.Equals(normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                return OperationResult.Fail("Нельзя удалить пользователя, за которым закреплены события.");
+            }
+
+            _users.Remove(target);
+            _notificationSettingsByEmail.Remove(normalized);
+            _favoritesByUser.Remove(normalized);
+            _subscriptionsByUser.Remove(normalized);
+            _notifications.RemoveAll(x => x.RecipientEmail.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+            _registrations.RemoveAll(x => x.Email.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+            _comments.RemoveAll(x => x.AuthorEmail.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+            _reviews.RemoveAll(x => x.AuthorEmail.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+            _reports.RemoveAll(x => x.ReporterEmail.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+
+            AddAudit(adminEmail, AppRole.Admin, "DeleteUser", "UserAccount", target.Id, normalized);
+            return OperationResult.Ok("Пользователь удален.");
+        }
+    }
+
     public IReadOnlyList<string> GetAllCategories()
     {
         lock (_lock)
@@ -289,6 +629,73 @@ public sealed class CityEventsService
 
             AddAudit(adminEmail, AppRole.Admin, "AddVenue", "Venue", venue.Id, venue.Name);
             return OperationResult.Ok("Площадка добавлена.");
+        }
+    }
+
+    public OperationResult UpdateVenue(string adminEmail, Venue venue)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав для редактирования площадки.");
+            }
+
+            var current = _venues.FirstOrDefault(x => x.Id == venue.Id);
+            if (current is null)
+            {
+                return OperationResult.Fail("Площадка не найдена.");
+            }
+
+            current.Name = venue.Name.Trim();
+            current.Address = venue.Address.Trim();
+            current.District = venue.District.Trim();
+            current.Description = venue.Description.Trim();
+            current.Capacity = venue.Capacity;
+            current.IsAccessible = venue.IsAccessible;
+            current.IsPublic = venue.IsPublic;
+            current.Latitude = venue.Latitude;
+            current.Longitude = venue.Longitude;
+
+            foreach (var cityEvent in _events.Where(x => x.VenueId == current.Id))
+            {
+                cityEvent.Place = current.Name;
+                cityEvent.District = current.District;
+                cityEvent.Latitude = current.Latitude;
+                cityEvent.Longitude = current.Longitude;
+                cityEvent.UpdatedAtUtc = DateTime.UtcNow;
+            }
+
+            IndexDirectories();
+            AddAudit(adminEmail, AppRole.Admin, "UpdateVenue", "Venue", current.Id, current.Name);
+            return OperationResult.Ok("Площадка обновлена.");
+        }
+    }
+
+    public OperationResult DeleteVenue(string adminEmail, int venueId)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав для удаления площадки.");
+            }
+
+            var venue = _venues.FirstOrDefault(x => x.Id == venueId);
+            if (venue is null)
+            {
+                return OperationResult.Fail("Площадка не найдена.");
+            }
+
+            if (_events.Any(x => x.VenueId == venueId && x.Status is not EventStatus.Cancelled and not EventStatus.Archived))
+            {
+                return OperationResult.Fail("Нельзя удалить площадку, к которой привязаны актуальные события.");
+            }
+
+            _venues.Remove(venue);
+            IndexDirectories();
+            AddAudit(adminEmail, AppRole.Admin, "DeleteVenue", "Venue", venue.Id, venue.Name);
+            return OperationResult.Ok("Площадка удалена.");
         }
     }
 
@@ -407,6 +814,27 @@ public sealed class CityEventsService
         }
     }
 
+    public OperationResult DeleteVenueProposal(string adminEmail, int proposalId)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var proposal = _venueProposals.FirstOrDefault(x => x.Id == proposalId);
+            if (proposal is null)
+            {
+                return OperationResult.Fail("Предложение не найдено.");
+            }
+
+            _venueProposals.Remove(proposal);
+            AddAudit(adminEmail, AppRole.Admin, "DeleteVenueProposal", "VenueProposal", proposal.Id, proposal.Name);
+            return OperationResult.Ok("Предложение площадки удалено.");
+        }
+    }
+
     public OperationResult AddCategory(string adminEmail, string category)
     {
         lock (_lock)
@@ -425,6 +853,74 @@ public sealed class CityEventsService
             _categories.Add(value);
             AddAudit(adminEmail, AppRole.Admin, "AddCategory", "Directory", 0, value);
             return OperationResult.Ok("Категория добавлена.");
+        }
+    }
+
+    public OperationResult RenameCategory(string adminEmail, string currentCategory, string newCategory)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var source = currentCategory.Trim();
+            var target = newCategory.Trim();
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(target))
+            {
+                return OperationResult.Fail("Укажите исходное и новое название категории.");
+            }
+
+            foreach (var cityEvent in _events.Where(x => x.Category.Equals(source, StringComparison.OrdinalIgnoreCase)))
+            {
+                cityEvent.Category = target;
+                cityEvent.UpdatedAtUtc = DateTime.UtcNow;
+            }
+
+            foreach (var pair in _subscriptionsByUser.Values)
+            {
+                if (pair.Remove(source))
+                {
+                    pair.Add(target);
+                }
+            }
+
+            _categories.RemoveWhere(x => x.Equals(source, StringComparison.OrdinalIgnoreCase));
+            _categories.Add(target);
+            AddAudit(adminEmail, AppRole.Admin, "RenameCategory", "Directory", 0, $"{source}->{target}");
+            return OperationResult.Ok("Категория обновлена.");
+        }
+    }
+
+    public OperationResult DeleteCategory(string adminEmail, string category)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var value = category.Trim();
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return OperationResult.Fail("Укажите категорию.");
+            }
+
+            if (_events.Any(x => x.Category.Equals(value, StringComparison.OrdinalIgnoreCase)))
+            {
+                return OperationResult.Fail("Категория используется в событиях и пока не может быть удалена.");
+            }
+
+            foreach (var pair in _subscriptionsByUser.Values)
+            {
+                pair.RemoveWhere(x => x.Equals(value, StringComparison.OrdinalIgnoreCase));
+            }
+
+            _categories.RemoveWhere(x => x.Equals(value, StringComparison.OrdinalIgnoreCase));
+            AddAudit(adminEmail, AppRole.Admin, "DeleteCategory", "Directory", 0, value);
+            return OperationResult.Ok("Категория удалена.");
         }
     }
 
@@ -449,6 +945,67 @@ public sealed class CityEventsService
         }
     }
 
+    public OperationResult RenameTag(string adminEmail, string currentTag, string newTag)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var source = currentTag.Trim();
+            var target = newTag.Trim();
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(target))
+            {
+                return OperationResult.Fail("Укажите исходный и новый тег.");
+            }
+
+            foreach (var cityEvent in _events)
+            {
+                for (var i = 0; i < cityEvent.Tags.Count; i++)
+                {
+                    if (cityEvent.Tags[i].Equals(source, StringComparison.OrdinalIgnoreCase))
+                    {
+                        cityEvent.Tags[i] = target;
+                        cityEvent.UpdatedAtUtc = DateTime.UtcNow;
+                    }
+                }
+            }
+
+            _tags.RemoveWhere(x => x.Equals(source, StringComparison.OrdinalIgnoreCase));
+            _tags.Add(target);
+            AddAudit(adminEmail, AppRole.Admin, "RenameTag", "Directory", 0, $"{source}->{target}");
+            return OperationResult.Ok("Тег обновлен.");
+        }
+    }
+
+    public OperationResult DeleteTag(string adminEmail, string tag)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var value = tag.Trim();
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return OperationResult.Fail("Укажите тег.");
+            }
+
+            foreach (var cityEvent in _events)
+            {
+                cityEvent.Tags.RemoveAll(x => x.Equals(value, StringComparison.OrdinalIgnoreCase));
+            }
+
+            _tags.RemoveWhere(x => x.Equals(value, StringComparison.OrdinalIgnoreCase));
+            AddAudit(adminEmail, AppRole.Admin, "DeleteTag", "Directory", 0, value);
+            return OperationResult.Ok("Тег удален.");
+        }
+    }
+
     public OperationResult AddDistrict(string adminEmail, string district)
     {
         lock (_lock)
@@ -470,6 +1027,72 @@ public sealed class CityEventsService
         }
     }
 
+    public OperationResult RenameDistrict(string adminEmail, string currentDistrict, string newDistrict)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var source = currentDistrict.Trim();
+            var target = newDistrict.Trim();
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(target))
+            {
+                return OperationResult.Fail("Укажите исходный и новый район.");
+            }
+
+            foreach (var venue in _venues.Where(x => x.District.Equals(source, StringComparison.OrdinalIgnoreCase)))
+            {
+                venue.District = target;
+            }
+
+            foreach (var cityEvent in _events.Where(x => x.District.Equals(source, StringComparison.OrdinalIgnoreCase)))
+            {
+                cityEvent.District = target;
+                cityEvent.UpdatedAtUtc = DateTime.UtcNow;
+            }
+
+            foreach (var proposal in _venueProposals.Where(x => x.District.Equals(source, StringComparison.OrdinalIgnoreCase)))
+            {
+                proposal.District = target;
+            }
+
+            _districts.RemoveWhere(x => x.Equals(source, StringComparison.OrdinalIgnoreCase));
+            _districts.Add(target);
+            AddAudit(adminEmail, AppRole.Admin, "RenameDistrict", "Directory", 0, $"{source}->{target}");
+            return OperationResult.Ok("Район обновлен.");
+        }
+    }
+
+    public OperationResult DeleteDistrict(string adminEmail, string district)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var value = district.Trim();
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return OperationResult.Fail("Укажите район.");
+            }
+
+            if (_events.Any(x => x.District.Equals(value, StringComparison.OrdinalIgnoreCase)) ||
+                _venues.Any(x => x.District.Equals(value, StringComparison.OrdinalIgnoreCase)))
+            {
+                return OperationResult.Fail("Район используется в событиях или площадках и пока не может быть удален.");
+            }
+
+            _districts.RemoveWhere(x => x.Equals(value, StringComparison.OrdinalIgnoreCase));
+            AddAudit(adminEmail, AppRole.Admin, "DeleteDistrict", "Directory", 0, value);
+            return OperationResult.Ok("Район удален.");
+        }
+    }
+
     public IReadOnlyList<CityEvent> GetCatalogEvents(CatalogFilterModel filter, AppRole role, string? actorEmail)
     {
         lock (_lock)
@@ -481,9 +1104,9 @@ public sealed class CityEventsService
             {
                 AppRole.Admin => query,
                 AppRole.Organizer => query.Where(x =>
-                    x.Status == EventStatus.Published ||
+                    x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress ||
                     x.OrganizerEmail.Equals(normalizedEmail, StringComparison.OrdinalIgnoreCase)),
-                _ => query.Where(x => x.Status == EventStatus.Published)
+                _ => query.Where(x => x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress)
             };
 
             if (!string.IsNullOrWhiteSpace(filter.Search))
@@ -555,10 +1178,17 @@ public sealed class CityEventsService
                     !x.AccessibilityLabel.Contains("огранич", StringComparison.OrdinalIgnoreCase));
             }
 
-            return query
-                .OrderBy(x => x.Date)
-                .ThenBy(x => x.Time)
-                .ToList();
+            query = filter.SortMode switch
+            {
+                CatalogSortMode.DateDesc => query.OrderByDescending(x => x.Date).ThenByDescending(x => x.Time),
+                CatalogSortMode.TitleAsc => query.OrderBy(x => x.Title).ThenBy(x => x.Date),
+                CatalogSortMode.PriceAsc => query.OrderBy(x => x.Price).ThenBy(x => x.Date),
+                CatalogSortMode.PriceDesc => query.OrderByDescending(x => x.Price).ThenBy(x => x.Date),
+                CatalogSortMode.AvailableSeatsDesc => query.OrderByDescending(x => GetAvailableSeatsUnsafe(x.Id)).ThenBy(x => x.Date),
+                _ => query.OrderBy(x => x.Date).ThenBy(x => x.Time)
+            };
+
+            return query.ToList();
         }
     }
 
@@ -587,6 +1217,15 @@ public sealed class CityEventsService
                 .Where(x => DistanceKm(latitude, longitude, x.Latitude, x.Longitude) <= radiusKm)
                 .OrderBy(x => DistanceKm(latitude, longitude, x.Latitude, x.Longitude))
                 .ToList();
+        }
+    }
+
+    public CityEvent? GetEventById(int eventId, AppRole role, string? actorEmail)
+    {
+        lock (_lock)
+        {
+            return GetCatalogEvents(new CatalogFilterModel(), role, actorEmail)
+                .FirstOrDefault(x => x.Id == eventId);
         }
     }
 
@@ -667,9 +1306,11 @@ public sealed class CityEventsService
                 Date = form.Date,
                 Time = parsedTime.ToString("HH:mm"),
                 Place = form.Place.Trim(),
+                VenueId = form.VenueId,
                 Latitude = form.Latitude,
                 Longitude = form.Longitude,
                 Capacity = form.Capacity,
+                PlannedAttendance = Math.Min(form.PlannedAttendance, form.Capacity),
                 RegistrationLimitPerUser = form.RegistrationLimitPerUser,
                 RegistrationDeadline = form.RegistrationDeadline,
                 Price = form.IsFree ? 0 : form.Price,
@@ -681,6 +1322,8 @@ public sealed class CityEventsService
                 ContactInfo = form.ContactInfo.Trim(),
                 ExternalLink = form.ExternalLink.Trim(),
                 CoverImageUrl = form.CoverImageUrl.Trim(),
+                GalleryImageUrls = ParseUrls(form.GalleryUrlsCsv),
+                Assets = BuildEventAssets(form),
                 AllowComments = form.AllowComments,
                 AllowReviews = form.AllowReviews,
                 AllowGroupRegistration = form.AllowGroupRegistration,
@@ -708,6 +1351,102 @@ public sealed class CityEventsService
 
             AddAudit(email, GetRoleByEmail(email), "CreateEventDraft", "CityEvent", cityEvent.Id, cityEvent.Title);
             return OperationResult.Ok("Черновик события создан.");
+        }
+    }
+
+    public OperationResult UpdateEventDraft(int eventId, OrganizerEventDraftFormModel form, string? actorEmail, string actorName)
+    {
+        lock (_lock)
+        {
+            var email = NormalizeEmail(actorEmail);
+            var cityEvent = _events.FirstOrDefault(x => x.Id == eventId);
+            if (cityEvent is null)
+            {
+                return OperationResult.Fail("Событие не найдено.");
+            }
+
+            if (!CanManageEvent(email, cityEvent))
+            {
+                return OperationResult.Fail("Недостаточно прав для редактирования события.");
+            }
+
+            if (cityEvent.Status is EventStatus.Completed or EventStatus.Archived)
+            {
+                return OperationResult.Fail("Завершенное или архивное событие редактировать нельзя.");
+            }
+
+            if (!TimeOnly.TryParse(form.Time, out var parsedTime))
+            {
+                return OperationResult.Fail("Неверный формат времени. Используйте HH:mm.");
+            }
+
+            if (form.RegistrationDeadline > form.Date)
+            {
+                return OperationResult.Fail("Дедлайн регистрации не может быть позже даты события.");
+            }
+
+            var oldAssetUrls = CollectAssetUrls(cityEvent);
+
+            cityEvent.Title = form.Title.Trim();
+            cityEvent.ShortDescription = form.ShortDescription.Trim();
+            cityEvent.FullDescription = form.FullDescription.Trim();
+            cityEvent.Category = form.Category.Trim();
+            cityEvent.Tags = ParseTags(form.TagsCsv);
+            cityEvent.District = form.District.Trim();
+            cityEvent.Format = form.Format;
+            cityEvent.AgeRestriction = form.AgeRestriction.Trim();
+            cityEvent.AccessibilityLabel = form.AccessibilityLabel.Trim();
+            cityEvent.Date = form.Date;
+            cityEvent.Time = parsedTime.ToString("HH:mm");
+            cityEvent.Place = form.Place.Trim();
+            cityEvent.VenueId = form.VenueId;
+            cityEvent.Latitude = form.Latitude;
+            cityEvent.Longitude = form.Longitude;
+            cityEvent.Capacity = form.Capacity;
+            cityEvent.PlannedAttendance = Math.Min(form.PlannedAttendance, form.Capacity);
+            cityEvent.RegistrationLimitPerUser = form.RegistrationLimitPerUser;
+            cityEvent.RegistrationDeadline = form.RegistrationDeadline;
+            cityEvent.Price = form.IsFree ? 0 : form.Price;
+            cityEvent.OrganizerEmail = email;
+            cityEvent.OrganizerName = actorName;
+            cityEvent.IsRecurring = form.IsRecurring;
+            cityEvent.RecurrenceRule = form.RecurrenceRule.Trim();
+            cityEvent.ContactInfo = form.ContactInfo.Trim();
+            cityEvent.ExternalLink = form.ExternalLink.Trim();
+            cityEvent.CoverImageUrl = form.CoverImageUrl.Trim();
+            cityEvent.GalleryImageUrls = ParseUrls(form.GalleryUrlsCsv);
+            cityEvent.Assets = BuildEventAssets(form);
+            cityEvent.AllowComments = form.AllowComments;
+            cityEvent.AllowReviews = form.AllowReviews;
+            cityEvent.AllowGroupRegistration = form.AllowGroupRegistration;
+            cityEvent.RequiresApproval = form.RequiresApproval;
+            cityEvent.WaitlistEnabled = form.WaitlistEnabled;
+            cityEvent.ParticipationRules = form.ParticipationRules.Trim();
+            cityEvent.CancellationPolicy = form.CancellationPolicy.Trim();
+            cityEvent.DataPolicy = form.DataPolicy.Trim();
+            cityEvent.UpdatedAtUtc = DateTime.UtcNow;
+            cityEvent.Sessions =
+            [
+                new EventSession
+                {
+                    Id = 1,
+                    Date = form.Date,
+                    StartTime = parsedTime.ToString("HH:mm"),
+                    EndTime = parsedTime.AddHours(2).ToString("HH:mm")
+                }
+            ];
+
+            if (cityEvent.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress)
+            {
+                cityEvent.Status = EventStatus.SubmittedForReview;
+                cityEvent.ModerationNote = "Карточка изменена организатором и отправлена на повторную модерацию.";
+            }
+
+            CleanupRemovedAssetUrls(oldAssetUrls, CollectAssetUrls(cityEvent));
+
+            IndexDirectories();
+            AddAudit(email, GetRoleByEmail(email), "UpdateEventDraft", "CityEvent", cityEvent.Id, cityEvent.Title);
+            return OperationResult.Ok("Карточка события обновлена.");
         }
     }
 
@@ -742,9 +1481,11 @@ public sealed class CityEventsService
                 Date = source.Date.AddDays(7),
                 Time = source.Time,
                 Place = source.Place,
+                VenueId = source.VenueId,
                 Latitude = source.Latitude,
                 Longitude = source.Longitude,
                 Capacity = source.Capacity,
+                PlannedAttendance = source.PlannedAttendance,
                 RegistrationLimitPerUser = source.RegistrationLimitPerUser,
                 RegistrationDeadline = source.RegistrationDeadline.AddDays(7),
                 Price = source.Price,
@@ -757,6 +1498,13 @@ public sealed class CityEventsService
                 ExternalLink = source.ExternalLink,
                 CoverImageUrl = source.CoverImageUrl,
                 GalleryImageUrls = [.. source.GalleryImageUrls],
+                Assets = source.Assets.Select(x => new EventAsset
+                {
+                    Name = x.Name,
+                    Url = x.Url,
+                    Kind = x.Kind,
+                    Description = x.Description
+                }).ToList(),
                 AllowComments = source.AllowComments,
                 AllowReviews = source.AllowReviews,
                 AllowGroupRegistration = source.AllowGroupRegistration,
@@ -781,6 +1529,39 @@ public sealed class CityEventsService
             _events.Add(clone);
             AddAudit(email, GetRoleByEmail(email), "CloneEvent", "CityEvent", clone.Id, clone.Title);
             return OperationResult.Ok("Копия события создана как черновик.");
+        }
+    }
+
+    public OperationResult DeleteEvent(int eventId, string? actorEmail)
+    {
+        lock (_lock)
+        {
+            var email = NormalizeEmail(actorEmail);
+            var cityEvent = _events.FirstOrDefault(x => x.Id == eventId);
+            if (cityEvent is null)
+            {
+                return OperationResult.Fail("Событие не найдено.");
+            }
+
+            if (!CanManageEvent(email, cityEvent))
+            {
+                return OperationResult.Fail("Недостаточно прав для удаления события.");
+            }
+
+            DeleteEventAssetsUnsafe(cityEvent);
+            _events.Remove(cityEvent);
+            _registrations.RemoveAll(x => x.EventId == eventId);
+            _comments.RemoveAll(x => x.EventId == eventId);
+            _reviews.RemoveAll(x => x.EventId == eventId);
+
+            foreach (var favorites in _favoritesByUser.Values)
+            {
+                favorites.Remove(eventId);
+            }
+
+            IndexDirectories();
+            AddAudit(email, GetRoleByEmail(email), "DeleteEvent", "CityEvent", cityEvent.Id, cityEvent.Title);
+            return OperationResult.Ok("Событие удалено.");
         }
     }
 
@@ -842,6 +1623,33 @@ public sealed class CityEventsService
             NotifyParticipantsForEvent(cityEvent.Id, NotificationChannel.InApp, "Событие отменено", _systemSettings.EventCancelledTemplate);
             AddAudit(email, GetRoleByEmail(email), "CancelEvent", "CityEvent", cityEvent.Id, cityEvent.Title);
             return OperationResult.Ok("Событие отменено.");
+        }
+    }
+
+    public OperationResult StartEvent(int eventId, string actorEmail)
+    {
+        lock (_lock)
+        {
+            var cityEvent = _events.FirstOrDefault(x => x.Id == eventId);
+            if (cityEvent is null)
+            {
+                return OperationResult.Fail("Событие не найдено.");
+            }
+
+            if (!CanManageEvent(actorEmail, cityEvent))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            if (cityEvent.Status is EventStatus.Cancelled or EventStatus.Completed or EventStatus.Archived)
+            {
+                return OperationResult.Fail("Событие в текущем статусе нельзя перевести в активное проведение.");
+            }
+
+            cityEvent.Status = EventStatus.InProgress;
+            cityEvent.UpdatedAtUtc = DateTime.UtcNow;
+            AddAudit(actorEmail, GetRoleByEmail(actorEmail), "StartEvent", "CityEvent", cityEvent.Id, cityEvent.Title);
+            return OperationResult.Ok("Событие переведено в статус \"Идет\".");
         }
     }
 
@@ -957,6 +1765,7 @@ public sealed class CityEventsService
             cityEvent.UpdatedAtUtc = DateTime.UtcNow;
 
             PushNotification(cityEvent.OrganizerEmail, NotificationChannel.InApp, "Событие одобрено", _systemSettings.EventApprovedTemplate);
+            NotifyCategorySubscribersForEvent(cityEvent, "Новое событие по интересам", $"Появилось новое мероприятие в категории \"{cityEvent.Category}\": {cityEvent.Title}");
             AddAudit(adminEmail, AppRole.Admin, "ApproveEvent", "CityEvent", cityEvent.Id, cityEvent.Title);
             return OperationResult.Ok("Событие опубликовано.");
         }
@@ -1021,7 +1830,7 @@ public sealed class CityEventsService
             }
 
             var cityEvent = _events.FirstOrDefault(x => x.Id == form.EventId.Value);
-            if (cityEvent is null || cityEvent.Status != EventStatus.Published)
+            if (cityEvent is null || cityEvent.Status is not (EventStatus.Published or EventStatus.Rescheduled))
             {
                 return OperationResult.Fail("Регистрация доступна только на опубликованные события.");
             }
@@ -1113,6 +1922,26 @@ public sealed class CityEventsService
             return _registrations
                 .Where(x => x.Email.Equals(normalized, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(x => x.CreatedAtUtc)
+                .ToList();
+        }
+    }
+
+    public IReadOnlyList<CityEvent> GetVisitedEvents(string? email)
+    {
+        lock (_lock)
+        {
+            var normalized = NormalizeEmail(email);
+            var visitedEventIds = _registrations
+                .Where(x => x.Email.Equals(normalized, StringComparison.OrdinalIgnoreCase))
+                .Where(x => x.Status == RegistrationStatus.Attended)
+                .Select(x => x.EventId)
+                .Distinct()
+                .ToHashSet();
+
+            return _events
+                .Where(x => visitedEventIds.Contains(x.Id))
+                .OrderByDescending(x => x.Date)
+                .ThenBy(x => x.Title)
                 .ToList();
         }
     }
@@ -1427,6 +2256,26 @@ public sealed class CityEventsService
             }
 
             notification.IsRead = true;
+            AddAudit(key, GetRoleByEmail(key), "ReadNotification", "UserNotification", notification.Id, notification.Title);
+        }
+    }
+
+    public OperationResult DeleteNotification(int notificationId, string? email)
+    {
+        lock (_lock)
+        {
+            var key = NormalizeEmail(email);
+            var notification = _notifications
+                .FirstOrDefault(x => x.Id == notificationId && x.RecipientEmail.Equals(key, StringComparison.OrdinalIgnoreCase));
+
+            if (notification is null)
+            {
+                return OperationResult.Fail("Уведомление не найдено.");
+            }
+
+            _notifications.Remove(notification);
+            AddAudit(key, GetRoleByEmail(key), "DeleteNotification", "UserNotification", notification.Id, notification.Title);
+            return OperationResult.Ok("Уведомление удалено.");
         }
     }
 
@@ -1585,6 +2434,27 @@ public sealed class CityEventsService
         }
     }
 
+    public OperationResult DeleteComment(int commentId, string adminEmail)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var comment = _comments.FirstOrDefault(x => x.Id == commentId);
+            if (comment is null)
+            {
+                return OperationResult.Fail("Комментарий не найден.");
+            }
+
+            _comments.Remove(comment);
+            AddAudit(adminEmail, AppRole.Admin, "DeleteComment", "EventComment", comment.Id, comment.Text);
+            return OperationResult.Ok("Комментарий удален.");
+        }
+    }
+
     public OperationResult ModerateReview(int reviewId, bool hide, string adminEmail)
     {
         lock (_lock)
@@ -1603,6 +2473,27 @@ public sealed class CityEventsService
             review.IsHidden = hide;
             AddAudit(adminEmail, AppRole.Admin, "ModerateReview", "EventReview", review.Id, hide ? "Hidden" : "Shown");
             return OperationResult.Ok(hide ? "Отзыв скрыт." : "Отзыв опубликован.");
+        }
+    }
+
+    public OperationResult DeleteReview(int reviewId, string adminEmail)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var review = _reviews.FirstOrDefault(x => x.Id == reviewId);
+            if (review is null)
+            {
+                return OperationResult.Fail("Отзыв не найден.");
+            }
+
+            _reviews.Remove(review);
+            AddAudit(adminEmail, AppRole.Admin, "DeleteReview", "EventReview", review.Id, review.Text);
+            return OperationResult.Ok("Отзыв удален.");
         }
     }
 
@@ -1677,6 +2568,27 @@ public sealed class CityEventsService
         }
     }
 
+    public OperationResult DeleteReport(int reportId, string adminEmail)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(adminEmail))
+            {
+                return OperationResult.Fail("Недостаточно прав.");
+            }
+
+            var report = _reports.FirstOrDefault(x => x.Id == reportId);
+            if (report is null)
+            {
+                return OperationResult.Fail("Жалоба не найдена.");
+            }
+
+            _reports.Remove(report);
+            AddAudit(adminEmail, AppRole.Admin, "DeleteReport", "ContentReport", report.Id, report.TargetType);
+            return OperationResult.Ok("Жалоба удалена.");
+        }
+    }
+
     public DashboardMetrics GetDashboardMetrics()
     {
         lock (_lock)
@@ -1684,7 +2596,7 @@ public sealed class CityEventsService
             return new DashboardMetrics
             {
                 TotalEvents = _events.Count,
-                PublishedEvents = _events.Count(x => x.Status == EventStatus.Published),
+                PublishedEvents = _events.Count(x => x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress),
                 DraftEvents = _events.Count(x => x.Status == EventStatus.Draft),
                 PendingModerationEvents = _events.Count(x => x.Status == EventStatus.SubmittedForReview),
                 TotalRegistrations = _registrations.Count,
@@ -1693,6 +2605,133 @@ public sealed class CityEventsService
                 BlockedUsers = _users.Count(x => x.IsBlocked),
                 OpenReports = _reports.Count(x => x.Status == ReportStatus.Open || x.Status == ReportStatus.InProgress),
                 TotalVenues = _venues.Count
+            };
+        }
+    }
+
+    public AnalyticsReportBundle GetAnalyticsReports(DateOnly periodFrom, DateOnly periodTo, int horizonMonths)
+    {
+        lock (_lock)
+        {
+            var periodEvents = _events
+                .Where(x => x.Date >= periodFrom && x.Date <= periodTo)
+                .ToList();
+
+            var activeStatuses = new[]
+            {
+                RegistrationStatus.Created,
+                RegistrationStatus.Confirmed,
+                RegistrationStatus.Attended
+            };
+
+            var participantsByCategory = periodEvents
+                .GroupJoin(
+                    _registrations.Where(x => activeStatuses.Contains(x.Status)),
+                    cityEvent => cityEvent.Id,
+                    registration => registration.EventId,
+                    (cityEvent, registrations) => new
+                    {
+                        cityEvent.Category,
+                        Participants = registrations.Sum(x => x.GroupSize)
+                    })
+                .GroupBy(x => x.Category)
+                .Select(group => new ParticipantsByCategoryReportItem
+                {
+                    Category = group.Key,
+                    EventCount = group.Count(),
+                    ParticipantCount = group.Sum(x => x.Participants)
+                })
+                .OrderByDescending(x => x.ParticipantCount)
+                .ThenBy(x => x.Category)
+                .ToList();
+
+            var venueLoad = periodEvents
+                .Where(x => x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress or EventStatus.Completed or EventStatus.Archived)
+                .GroupBy(x => new { x.Place, x.District })
+                .Select(group =>
+                {
+                    var registered = group.Sum(x => GetRegisteredParticipantsCount(x.Id));
+                    var actual = group.Sum(x => GetActualAttendanceCount(x.Id));
+                    var capacity = group.Sum(x => x.Capacity);
+
+                    return new VenueLoadReportItem
+                    {
+                        Venue = group.Key.Place,
+                        District = group.Key.District,
+                        EventCount = group.Count(),
+                        RegisteredParticipants = registered,
+                        ActualAttendance = actual,
+                        Capacity = capacity,
+                        RegistrationLoadPercent = capacity <= 0 ? 0 : decimal.Round(registered * 100m / capacity, 1)
+                    };
+                })
+                .OrderByDescending(x => x.RegisteredParticipants)
+                .ThenByDescending(x => x.EventCount)
+                .ThenBy(x => x.Venue)
+                .ToList();
+
+            var organizerPerformance = _events
+                .GroupBy(x => new { x.OrganizerName, x.OrganizerEmail })
+                .Select(group => new OrganizerPerformanceReportItem
+                {
+                    OrganizerName = group.Key.OrganizerName,
+                    OrganizerEmail = group.Key.OrganizerEmail,
+                    CreatedEvents = group.Count(x => DateOnly.FromDateTime(x.CreatedAtUtc) >= periodFrom && DateOnly.FromDateTime(x.CreatedAtUtc) <= periodTo),
+                    ApprovedEvents = group.Count(x => x.Date >= periodFrom && x.Date <= periodTo && (x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress or EventStatus.Completed or EventStatus.Archived)),
+                    SuccessfulEvents = group.Count(x => x.Date >= periodFrom && x.Date <= periodTo && (x.Status is EventStatus.Completed or EventStatus.Archived))
+                })
+                .OrderByDescending(x => x.SuccessfulEvents)
+                .ThenByDescending(x => x.CreatedEvents)
+                .ThenBy(x => x.OrganizerName)
+                .ToList();
+
+            var attendanceVariance = periodEvents
+                .Where(x => x.Status is EventStatus.Completed or EventStatus.Archived)
+                .Select(cityEvent =>
+                {
+                    var registered = GetRegisteredParticipantsCount(cityEvent.Id);
+                    var actual = GetActualAttendanceCount(cityEvent.Id);
+                    var planned = cityEvent.PlannedAttendance > 0 ? cityEvent.PlannedAttendance : cityEvent.Capacity;
+
+                    return new AttendanceVarianceReportItem
+                    {
+                        EventTitle = cityEvent.Title,
+                        OrganizerName = cityEvent.OrganizerName,
+                        Date = cityEvent.Date,
+                        PlannedParticipants = planned,
+                        RegisteredParticipants = registered,
+                        ActualAttendance = actual,
+                        AttendanceVsPlanPercent = planned <= 0 ? 0 : decimal.Round(actual * 100m / planned, 1)
+                    };
+                })
+                .OrderByDescending(x => x.Date)
+                .ThenBy(x => x.EventTitle)
+                .ToList();
+
+            var rangeEnd = DateOnly.FromDateTime(DateTime.Today).AddMonths(Math.Max(1, horizonMonths));
+            var approvedEventsPlan = _events
+                .Where(x => x.Date >= DateOnly.FromDateTime(DateTime.Today) && x.Date <= rangeEnd)
+                .Where(x => x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress)
+                .OrderBy(x => x.Date)
+                .ThenBy(x => x.Time)
+                .Select(x => new ApprovedEventsPlanReportItem
+                {
+                    Title = x.Title,
+                    Category = x.Category,
+                    OrganizerName = x.OrganizerName,
+                    Venue = x.Place,
+                    Date = x.Date,
+                    Time = x.Time
+                })
+                .ToList();
+
+            return new AnalyticsReportBundle
+            {
+                ParticipantsByCategory = participantsByCategory,
+                VenueLoad = venueLoad,
+                OrganizerPerformance = organizerPerformance,
+                AttendanceVariance = attendanceVariance,
+                ApprovedEventsPlan = approvedEventsPlan
             };
         }
     }
@@ -1737,6 +2776,126 @@ public sealed class CityEventsService
                 .OrderByDescending(x => x.CreatedAtUtc)
                 .Take(limit)
                 .ToList();
+        }
+    }
+
+    public string BuildAnalyticsCsv(AnalyticsReportKind reportKind, DateOnly periodFrom, DateOnly periodTo, int horizonMonths, string actorEmail)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(actorEmail))
+            {
+                return "report,access_denied";
+            }
+
+            var reports = GetAnalyticsReports(periodFrom, periodTo, horizonMonths);
+            var sb = new StringBuilder();
+
+            switch (reportKind)
+            {
+                case AnalyticsReportKind.ParticipantsByCategory:
+                    sb.AppendLine("category,event_count,participant_count");
+                    foreach (var item in reports.ParticipantsByCategory)
+                    {
+                        sb.AppendLine($"{CsvSafe(item.Category)},{item.EventCount},{item.ParticipantCount}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.VenueLoad:
+                    sb.AppendLine("venue,district,event_count,registered_participants,actual_attendance,capacity,registration_load_percent");
+                    foreach (var item in reports.VenueLoad)
+                    {
+                        sb.AppendLine($"{CsvSafe(item.Venue)},{CsvSafe(item.District)},{item.EventCount},{item.RegisteredParticipants},{item.ActualAttendance},{item.Capacity},{item.RegistrationLoadPercent}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.OrganizerPerformance:
+                    sb.AppendLine("organizer_name,organizer_email,created_events,approved_events,successful_events");
+                    foreach (var item in reports.OrganizerPerformance)
+                    {
+                        sb.AppendLine($"{CsvSafe(item.OrganizerName)},{CsvSafe(item.OrganizerEmail)},{item.CreatedEvents},{item.ApprovedEvents},{item.SuccessfulEvents}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.AttendanceVariance:
+                    sb.AppendLine("event_title,organizer_name,date,planned_participants,registered_participants,actual_attendance,attendance_vs_plan_percent");
+                    foreach (var item in reports.AttendanceVariance)
+                    {
+                        sb.AppendLine($"{CsvSafe(item.EventTitle)},{CsvSafe(item.OrganizerName)},{item.Date:yyyy-MM-dd},{item.PlannedParticipants},{item.RegisteredParticipants},{item.ActualAttendance},{item.AttendanceVsPlanPercent}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.ApprovedEventsPlan:
+                    sb.AppendLine("title,category,organizer_name,venue,date,time");
+                    foreach (var item in reports.ApprovedEventsPlan)
+                    {
+                        sb.AppendLine($"{CsvSafe(item.Title)},{CsvSafe(item.Category)},{CsvSafe(item.OrganizerName)},{CsvSafe(item.Venue)},{item.Date:yyyy-MM-dd},{item.Time}");
+                    }
+                    break;
+            }
+
+            AddAudit(actorEmail, AppRole.Admin, "ExportAnalyticsCsv", "Analytics", 0, reportKind.ToString());
+            return sb.ToString();
+        }
+    }
+
+    public string BuildAnalyticsSpreadsheetText(AnalyticsReportKind reportKind, DateOnly periodFrom, DateOnly periodTo, int horizonMonths, string actorEmail)
+    {
+        lock (_lock)
+        {
+            if (!IsAdmin(actorEmail))
+            {
+                return "report\taccess_denied";
+            }
+
+            var reports = GetAnalyticsReports(periodFrom, periodTo, horizonMonths);
+            var sb = new StringBuilder();
+
+            switch (reportKind)
+            {
+                case AnalyticsReportKind.ParticipantsByCategory:
+                    sb.AppendLine("category\tevent_count\tparticipant_count");
+                    foreach (var item in reports.ParticipantsByCategory)
+                    {
+                        sb.AppendLine($"{item.Category}\t{item.EventCount}\t{item.ParticipantCount}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.VenueLoad:
+                    sb.AppendLine("venue\tdistrict\tevent_count\tregistered_participants\tactual_attendance\tcapacity\tregistration_load_percent");
+                    foreach (var item in reports.VenueLoad)
+                    {
+                        sb.AppendLine($"{item.Venue}\t{item.District}\t{item.EventCount}\t{item.RegisteredParticipants}\t{item.ActualAttendance}\t{item.Capacity}\t{item.RegistrationLoadPercent}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.OrganizerPerformance:
+                    sb.AppendLine("organizer_name\torganizer_email\tcreated_events\tapproved_events\tsuccessful_events");
+                    foreach (var item in reports.OrganizerPerformance)
+                    {
+                        sb.AppendLine($"{item.OrganizerName}\t{item.OrganizerEmail}\t{item.CreatedEvents}\t{item.ApprovedEvents}\t{item.SuccessfulEvents}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.AttendanceVariance:
+                    sb.AppendLine("event_title\torganizer_name\tdate\tplanned_participants\tregistered_participants\tactual_attendance\tattendance_vs_plan_percent");
+                    foreach (var item in reports.AttendanceVariance)
+                    {
+                        sb.AppendLine($"{item.EventTitle}\t{item.OrganizerName}\t{item.Date:yyyy-MM-dd}\t{item.PlannedParticipants}\t{item.RegisteredParticipants}\t{item.ActualAttendance}\t{item.AttendanceVsPlanPercent}");
+                    }
+                    break;
+
+                case AnalyticsReportKind.ApprovedEventsPlan:
+                    sb.AppendLine("title\tcategory\torganizer_name\tvenue\tdate\ttime");
+                    foreach (var item in reports.ApprovedEventsPlan)
+                    {
+                        sb.AppendLine($"{item.Title}\t{item.Category}\t{item.OrganizerName}\t{item.Venue}\t{item.Date:yyyy-MM-dd}\t{item.Time}");
+                    }
+                    break;
+            }
+
+            AddAudit(actorEmail, AppRole.Admin, "ExportAnalyticsSpreadsheet", "Analytics", 0, reportKind.ToString());
+            return sb.ToString();
         }
     }
 
@@ -1905,6 +3064,71 @@ public sealed class CityEventsService
             .ToList();
     }
 
+    private static List<string> ParseUrls(string csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return [];
+        }
+
+        var lines = csv
+            .Replace("\r", string.Empty, StringComparison.Ordinal)
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .ToList();
+
+        if (lines.Count > 1)
+        {
+            return lines
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        var single = lines.FirstOrDefault() ?? csv.Trim();
+        if (single.Contains("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return [single];
+        }
+
+        return single
+            .Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static List<EventAsset> BuildEventAssets(OrganizerEventDraftFormModel form)
+    {
+        var assets = new List<EventAsset>();
+
+        AddAsset(assets, "Афиша", form.PosterUrl, EventAssetKind.Poster, "Визуальная афиша события.");
+        AddAsset(assets, "Программа", form.ProgramPdfUrl, EventAssetKind.ProgramPdf, "PDF-программа мероприятия.");
+        AddAsset(assets, "Схема проезда", form.DirectionsSchemeUrl, EventAssetKind.DirectionsScheme, "Схема прохода или проезда.");
+        AddAsset(assets, "Инструкция для волонтеров", form.VolunteerInstructionsUrl, EventAssetKind.VolunteerInstruction, "Материалы для волонтерской команды.");
+
+        foreach (var galleryUrl in ParseUrls(form.GalleryUrlsCsv))
+        {
+            AddAsset(assets, "Галерея", galleryUrl, EventAssetKind.GalleryImage, "Дополнительный медиаматериал.");
+        }
+
+        return assets;
+    }
+
+    private static void AddAsset(List<EventAsset> assets, string name, string? url, EventAssetKind kind, string description)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        assets.Add(new EventAsset
+        {
+            Name = name,
+            Url = url.Trim(),
+            Kind = kind,
+            Description = description
+        });
+    }
+
     private static string CsvSafe(string value)
     {
         var clean = value.Replace('"', '\'');
@@ -1919,6 +3143,48 @@ public sealed class CityEventsService
             .Replace(",", "\\,", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal)
             .Replace("\r", string.Empty, StringComparison.Ordinal);
+    }
+
+    private int GetRegisteredParticipantsCount(int eventId)
+    {
+        return _registrations
+            .Where(x => x.EventId == eventId)
+            .Where(x => x.Status is RegistrationStatus.Created or RegistrationStatus.Confirmed or RegistrationStatus.Attended)
+            .Sum(x => x.GroupSize);
+    }
+
+    private int GetActualAttendanceCount(int eventId)
+    {
+        return _registrations
+            .Where(x => x.EventId == eventId)
+            .Where(x => x.Status == RegistrationStatus.Attended)
+            .Sum(x => x.GroupSize);
+    }
+
+    private IReadOnlyCollection<string> CollectAssetUrls(CityEvent cityEvent)
+    {
+        return cityEvent.Assets.Select(x => x.Url)
+            .Concat(cityEvent.GalleryImageUrls)
+            .Append(cityEvent.CoverImageUrl)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private void CleanupRemovedAssetUrls(IReadOnlyCollection<string> oldUrls, IReadOnlyCollection<string> newUrls)
+    {
+        foreach (var url in oldUrls.Except(newUrls, StringComparer.OrdinalIgnoreCase))
+        {
+            _fileStorageService.DeleteIfLocal(url);
+        }
+    }
+
+    private void DeleteEventAssetsUnsafe(CityEvent cityEvent)
+    {
+        foreach (var url in CollectAssetUrls(cityEvent))
+        {
+            _fileStorageService.DeleteIfLocal(url);
+        }
     }
 
     private bool IsAdmin(string? email)
@@ -2006,6 +3272,21 @@ public sealed class CityEventsService
         }
     }
 
+    private void NotifyCategorySubscribersForEvent(CityEvent cityEvent, string title, string message)
+    {
+        var recipients = _subscriptionsByUser
+            .Where(x => x.Value.Contains(cityEvent.Category))
+            .Select(x => x.Key)
+            .Where(x => !x.Equals(cityEvent.OrganizerEmail, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var recipient in recipients)
+        {
+            PushNotification(recipient, NotificationChannel.InApp, title, message);
+        }
+    }
+
     private void AddAudit(string actorEmail, AppRole actorRole, string action, string entityType, int entityId, string details)
     {
         _auditLog.Add(new AuditLogEntry
@@ -2019,13 +3300,23 @@ public sealed class CityEventsService
             Details = details,
             CreatedAtUtc = DateTime.UtcNow
         });
+
+        PersistStateUnsafe();
     }
 
     private void IndexDirectories()
     {
+        var knownCategories = _categories.ToArray();
+        var knownDistricts = _districts.ToArray();
+        var knownTags = _tags.ToArray();
+
         _categories.Clear();
         _districts.Clear();
         _tags.Clear();
+
+        _categories.UnionWith(knownCategories);
+        _districts.UnionWith(knownDistricts);
+        _tags.UnionWith(knownTags);
 
         foreach (var cityEvent in _events)
         {
@@ -2109,8 +3400,47 @@ public sealed class CityEventsService
             Password = "sport123",
             Role = AppRole.Organizer,
             CreatedAtUtc = DateTime.UtcNow.AddDays(-40)
+        },
+        new()
+        {
+            Id = 6,
+            Name = "Павел Образование",
+            Email = "edu@citypulse.local",
+            Password = "edu123",
+            Role = AppRole.Organizer,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-35)
         }
     ];
+
+    private Dictionary<string, UserNotificationSettings> SeedNotificationSettings() =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["user@citypulse.local"] = new UserNotificationSettings
+            {
+                EmailEnabled = true,
+                InAppEnabled = true,
+                ReminderHoursBefore = 12
+            },
+            ["organizer@citypulse.local"] = new UserNotificationSettings
+            {
+                EmailEnabled = true,
+                InAppEnabled = true,
+                PushEnabled = true,
+                ReminderHoursBefore = 24
+            }
+        };
+
+    private Dictionary<string, HashSet<int>> SeedFavorites() =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["user@citypulse.local"] = [2, 3]
+        };
+
+    private Dictionary<string, HashSet<string>> SeedSubscriptions() =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["user@citypulse.local"] = new HashSet<string>(["Культура", "Образование"], StringComparer.OrdinalIgnoreCase)
+        };
 
     private List<Venue> SeedVenues() =>
     [
@@ -2168,6 +3498,129 @@ public sealed class CityEventsService
         }
     ];
 
+    private List<ParticipantRegistration> SeedRegistrations() =>
+    [
+        new()
+        {
+            Id = 1,
+            EventId = 1,
+            EventTitle = "Фестиваль уличной музыки",
+            Name = "Анна Участник",
+            Email = "user@citypulse.local",
+            GroupSize = 1,
+            Status = RegistrationStatus.Attended,
+            IsCheckedIn = true,
+            QrToken = "musicfest-user-001",
+            Answers =
+            [
+                new RegistrationAnswer
+                {
+                    Question = "Комментарий/пожелания участника",
+                    Answer = "Интересует доступная зона ближе к сцене."
+                }
+            ],
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-6),
+            UpdatedAtUtc = DateTime.UtcNow.AddDays(-2)
+        },
+        new()
+        {
+            Id = 2,
+            EventId = 2,
+            EventTitle = "Утренняя пробежка в парке",
+            Name = "Анна Участник",
+            Email = "user@citypulse.local",
+            GroupSize = 1,
+            Status = RegistrationStatus.Confirmed,
+            IsCheckedIn = false,
+            QrToken = "runpark-user-002",
+            Answers =
+            [
+                new RegistrationAnswer
+                {
+                    Question = "Комментарий/пожелания участника",
+                    Answer = "Нужна информация о точке сбора."
+                }
+            ],
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-1),
+            UpdatedAtUtc = DateTime.UtcNow.AddDays(-1)
+        },
+        new()
+        {
+            Id = 3,
+            EventId = 3,
+            EventTitle = "Лекция по цифровой грамотности",
+            Name = "Анна Участник",
+            Email = "user@citypulse.local",
+            GroupSize = 1,
+            Status = RegistrationStatus.Created,
+            IsCheckedIn = false,
+            QrToken = "digital-user-003",
+            Answers =
+            [
+                new RegistrationAnswer
+                {
+                    Question = "Комментарий/пожелания участника",
+                    Answer = "Нужна ссылка на запись и материалы."
+                }
+            ],
+            CreatedAtUtc = DateTime.UtcNow.AddHours(-20),
+            UpdatedAtUtc = DateTime.UtcNow.AddHours(-20)
+        }
+    ];
+
+    private List<UserNotification> SeedNotifications() =>
+    [
+        new()
+        {
+            Id = 1,
+            RecipientEmail = "user@citypulse.local",
+            Channel = NotificationChannel.InApp,
+            Title = "История посещений обновлена",
+            Message = "Событие \"Фестиваль уличной музыки\" отмечено как посещенное.",
+            IsRead = false,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-2)
+        },
+        new()
+        {
+            Id = 2,
+            RecipientEmail = "user@citypulse.local",
+            Channel = NotificationChannel.InApp,
+            Title = "Подтверждение регистрации",
+            Message = "Заявка на пробежку в парке подтверждена.",
+            IsRead = false,
+            CreatedAtUtc = DateTime.UtcNow.AddHours(-12)
+        }
+    ];
+
+    private List<EventComment> SeedComments() =>
+    [
+        new()
+        {
+            Id = 1,
+            EventId = 2,
+            AuthorEmail = "user@citypulse.local",
+            AuthorName = "Анна Участник",
+            Text = "Подскажите, где точка сбора на старте маршрута?",
+            IsHidden = false,
+            CreatedAtUtc = DateTime.UtcNow.AddHours(-10)
+        }
+    ];
+
+    private List<EventReview> SeedReviews() =>
+    [
+        new()
+        {
+            Id = 1,
+            EventId = 1,
+            AuthorEmail = "user@citypulse.local",
+            AuthorName = "Анна Участник",
+            Rating = 5,
+            Text = "Хорошая организация, понятная навигация и отличная программа.",
+            IsHidden = false,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-1)
+        }
+    ];
+
     private List<CityEvent> SeedEvents() =>
     [
         new()
@@ -2185,18 +3638,49 @@ public sealed class CityEventsService
             Date = new DateOnly(2026, 3, 8),
             Time = "17:00",
             Place = "Площадь Свободы",
+            VenueId = 1,
             Latitude = 55.7558,
             Longitude = 37.6173,
             Capacity = 350,
+            PlannedAttendance = 280,
             RegistrationLimitPerUser = 4,
             RegistrationDeadline = new DateOnly(2026, 3, 7),
             Price = 0,
             OrganizerEmail = "culture@citypulse.local",
             OrganizerName = "Департамент культуры",
-            Status = EventStatus.Published,
+            Status = EventStatus.Completed,
             ContactInfo = "culture@citypulse.local",
             ExternalLink = "https://citypulse.local/events/1",
             CoverImageUrl = "https://images.unsplash.com/photo-1459749411175-04bf5292ceea",
+            GalleryImageUrls =
+            [
+                "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4",
+                "https://images.unsplash.com/photo-1501386761578-eac5c94b800a"
+            ],
+            Assets =
+            [
+                new()
+                {
+                    Name = "Программа фестиваля",
+                    Url = "https://example.com/docs/music-festival-program.pdf",
+                    Kind = EventAssetKind.ProgramPdf,
+                    Description = "Основная программа в PDF."
+                },
+                new()
+                {
+                    Name = "Схема входов",
+                    Url = "https://example.com/docs/music-festival-route.pdf",
+                    Kind = EventAssetKind.DirectionsScheme,
+                    Description = "Схема входов и точек сервисов."
+                },
+                new()
+                {
+                    Name = "Афиша фестиваля",
+                    Url = "https://example.com/media/music-festival-poster.jpg",
+                    Kind = EventAssetKind.Poster,
+                    Description = "Основная афиша события."
+                }
+            ],
             ParticipationRules = "Соблюдайте общественный порядок.",
             CancellationPolicy = "Отмена регистрации до 24 часов.",
             DataPolicy = "Данные используются только для регистрации.",
@@ -2222,9 +3706,11 @@ public sealed class CityEventsService
             Date = new DateOnly(2026, 3, 12),
             Time = "08:30",
             Place = "Парк Горького",
+            VenueId = 2,
             Latitude = 55.7298,
             Longitude = 37.6037,
             Capacity = 120,
+            PlannedAttendance = 95,
             RegistrationLimitPerUser = 2,
             RegistrationDeadline = new DateOnly(2026, 3, 11),
             Price = 0,
@@ -2233,6 +3719,16 @@ public sealed class CityEventsService
             Status = EventStatus.Published,
             ContactInfo = "sport@citypulse.local",
             ExternalLink = "https://citypulse.local/events/2",
+            Assets =
+            [
+                new()
+                {
+                    Name = "Схема маршрута",
+                    Url = "https://example.com/docs/run-route.pdf",
+                    Kind = EventAssetKind.DirectionsScheme,
+                    Description = "Маршрут пробежки и место сбора."
+                }
+            ],
             ParticipationRules = "Удобная обувь и спортивная одежда обязательны.",
             CancellationPolicy = "Свободная отмена.",
             DataPolicy = "Данные используются для учета посещаемости.",
@@ -2261,9 +3757,11 @@ public sealed class CityEventsService
             Date = new DateOnly(2026, 3, 12),
             Time = "19:00",
             Place = "Библиотека им. Некрасова",
+            VenueId = 3,
             Latitude = 55.7683,
             Longitude = 37.6451,
             Capacity = 80,
+            PlannedAttendance = 60,
             RegistrationLimitPerUser = 1,
             RegistrationDeadline = new DateOnly(2026, 3, 11),
             Price = 490,
@@ -2272,6 +3770,24 @@ public sealed class CityEventsService
             Status = EventStatus.Published,
             ContactInfo = "edu@citypulse.local",
             ExternalLink = "https://citypulse.local/events/3",
+            RequiresApproval = true,
+            Assets =
+            [
+                new()
+                {
+                    Name = "Программа лекции",
+                    Url = "https://example.com/docs/digital-literacy-program.pdf",
+                    Kind = EventAssetKind.ProgramPdf,
+                    Description = "Темы лекции и блок практикума."
+                },
+                new()
+                {
+                    Name = "Афиша",
+                    Url = "https://example.com/media/digital-literacy-poster.jpg",
+                    Kind = EventAssetKind.Poster,
+                    Description = "Афиша лекции."
+                }
+            ],
             CreatedAtUtc = DateTime.UtcNow.AddDays(-18),
             UpdatedAtUtc = DateTime.UtcNow.AddDays(-1),
             Sessions =
@@ -2294,9 +3810,11 @@ public sealed class CityEventsService
             Date = new DateOnly(2026, 3, 22),
             Time = "13:00",
             Place = "Креативное пространство Хлебозавод",
+            VenueId = 4,
             Latitude = 55.8041,
             Longitude = 37.5831,
             Capacity = 200,
+            PlannedAttendance = 150,
             RegistrationLimitPerUser = 3,
             RegistrationDeadline = new DateOnly(2026, 3, 20),
             Price = 0,
@@ -2324,12 +3842,23 @@ public sealed class CityEventsService
             Latitude = 55.7703,
             Longitude = 37.6112,
             Capacity = 90,
+            PlannedAttendance = 70,
             RegistrationLimitPerUser = 2,
             RegistrationDeadline = new DateOnly(2026, 3, 27),
             Price = 300,
             OrganizerEmail = "organizer@citypulse.local",
             OrganizerName = "Команда Город Вместе",
             Status = EventStatus.Draft,
+            Assets =
+            [
+                new()
+                {
+                    Name = "Афиша кинопоказа",
+                    Url = "https://example.com/media/open-air-cinema-poster.jpg",
+                    Kind = EventAssetKind.Poster,
+                    Description = "Промо-афиша события."
+                }
+            ],
             CreatedAtUtc = DateTime.UtcNow.AddDays(-8),
             UpdatedAtUtc = DateTime.UtcNow.AddDays(-1)
         },
@@ -2351,6 +3880,7 @@ public sealed class CityEventsService
             Latitude = 55.7512,
             Longitude = 37.6184,
             Capacity = 150,
+            PlannedAttendance = 110,
             RegistrationLimitPerUser = 1,
             RegistrationDeadline = new DateOnly(2026, 4, 2),
             Price = 0,

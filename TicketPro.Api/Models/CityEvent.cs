@@ -15,9 +15,11 @@ public sealed class CityEvent
     public DateOnly Date { get; set; }
     public string Time { get; set; } = "18:00";
     public string Place { get; set; } = string.Empty;
+    public int? VenueId { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
     public int Capacity { get; set; } = 100;
+    public int PlannedAttendance { get; set; } = 80;
     public int RegistrationLimitPerUser { get; set; } = 1;
     public DateOnly RegistrationDeadline { get; set; }
     public decimal Price { get; set; }
@@ -34,6 +36,7 @@ public sealed class CityEvent
     public string ExternalLink { get; set; } = string.Empty;
     public string CoverImageUrl { get; set; } = string.Empty;
     public List<string> GalleryImageUrls { get; set; } = [];
+    public List<EventAsset> Assets { get; set; } = [];
 
     public bool AllowComments { get; set; } = true;
     public bool AllowReviews { get; set; } = true;

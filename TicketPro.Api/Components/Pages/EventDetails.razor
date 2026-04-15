@@ -1,0 +1,296 @@
+@page "/events/{EventId:int}"
+@inject CityEventsService EventsService
+@inject PortalSessionService Session
+@inject NeuralInsightsService AiService
+@inject NavigationManager Nav
+
+<PageTitle>Карточка события</PageTitle>
+
+@if (Event is null)
+{
+    <section class="container page-section">
+        <div class="panel">
+            <h1>Событие не найдено</h1>
+            <a class="btn" href="/events">Вернуться в каталог</a>
+        </div>
+    </section>
+}
+else
+{
+    <section class="container page-section">
+        <article class="event-hero-card">
+            <div class="event-hero-copy">
+                <p class="eyebrow">@Event.Category</p>
+                <h1>@Event.Title</h1>
+                <p class="lead">@Event.FullDescription</p>
+                <div class="chip-row">
+                    <span class="chip">@Event.Date.ToString("dd.MM.yyyy")</span>
+                    <span class="chip">@Event.Time</span>
+                    <span class="chip">@Event.Place</span>
+                    <span class="chip">@EventStatusLabel(Event.Status)</span>
+                </div>
+                <div class="hero-actions">
+                    @if (CanRegister)
+                    {
+                        <a class="btn" href="#register">Зарегистрироваться</a>
+                    }
+                    @if (Session.IsAuthenticated)
+                    {
+                        <button class="btn btn-ghost" type="button" @onclick="ToggleFavorite">
+                            @(IsFavorite ? "Убрать из избранного" : "В избранное")
+                        </button>
+                    }
+                </div>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(CoverSource))
+            {
+                <img class="event-hero-image" src="@CoverSource" alt="@Event.Title" />
+            }
+        </article>
+
+        <div class="feature-grid">
+            <div class="feature-card">
+                <h2>Подробности</h2>
+                <ul class="clean-list">
+                    <li>Организатор: @Event.OrganizerName</li>
+                    <li>Формат: @FormatLabel(Event.Format)</li>
+                    <li>Стоимость: @PriceLabel(Event.Price)</li>
+                    <li>Доступность: @Event.AccessibilityLabel</li>
+                    <li>Дедлайн регистрации: @Event.RegistrationDeadline.ToString("dd.MM.yyyy")</li>
+                </ul>
+                @if (!string.IsNullOrWhiteSpace(Event.ParticipationRules))
+                {
+                    <p><strong>Правила участия:</strong> @Event.ParticipationRules</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Event.DataPolicy))
+                {
+                    <p><strong>Политика данных:</strong> @Event.DataPolicy</p>
+                }
+            </div>
+
+            <div class="feature-card">
+                <h2>Документы и медиа</h2>
+                @if (DocumentAssets.Count == 0)
+                {
+                    <p class="meta">Документы не прикреплены.</p>
+                }
+                else
+                {
+                    <ul class="clean-list">
+                        @foreach (var asset in DocumentAssets)
+                        {
+                            <li><a href="@asset.Url" target="_blank" rel="noopener noreferrer">@asset.Name</a></li>
+                        }
+                    </ul>
+                }
+            </div>
+
+            <div class="feature-card">
+                <h2>Локация</h2>
+                <p class="meta">@Event.Place</p>
+                <iframe class="map compact-map" title="Локация события" src="@MapUrl" loading="lazy"></iframe>
+            </div>
+        </div>
+
+        @if (GalleryAssets.Count > 0)
+        {
+            <div class="gallery-strip">
+                @foreach (var image in GalleryAssets)
+                {
+                    <img src="@image" alt="@Event.Title" />
+                }
+            </div>
+        }
+
+        <div class="feature-card">
+            <div class="section-head">
+                <h2>AI-анализ</h2>
+                <button class="btn btn-ghost" type="button" @onclick="BuildInsight" disabled="@AiBusy">
+                    @(AiBusy ? "Формируется..." : "Сформировать")
+                </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(AiText))
+            {
+                <p>@AiText</p>
+            }
+        </div>
+
+        <section id="register" class="feature-card">
+            <h2>Регистрация на событие</h2>
+            @if (!Session.IsAuthenticated)
+            {
+                <p class="meta">Для регистрации нужен аккаунт.</p>
+                <a class="btn" href="/login">Войти</a>
+            }
+            else if (!CanRegister)
+            {
+                <p class="meta">Регистрация доступна только для запланированных и перенесенных событий.</p>
+            }
+            else
+            {
+                <EditForm Model="Form" OnValidSubmit="Register" class="stack-form">
+                    <DataAnnotationsValidator />
+                    <label>
+                        Имя
+                        <InputText @bind-Value="Form.Name" />
+                    </label>
+                    <label>
+                        Email
+                        <InputText @bind-Value="Form.Email" />
+                    </label>
+                    <label>
+                        Количество участников
+                        <InputNumber @bind-Value="Form.GroupSize" />
+                    </label>
+                    <label>
+                        Комментарий
+                        <InputTextArea @bind-Value="Form.CustomAnswer" />
+                    </label>
+                    <label class="checkbox-row">
+                        <InputCheckbox @bind-Value="Form.ConsentAccepted" />
+                        <span>Согласен на обработку данных</span>
+                    </label>
+                    <button class="btn" type="submit">Отправить заявку</button>
+                </EditForm>
+                <p class="form-message">@Message</p>
+            }
+        </section>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int EventId { get; set; }
+
+    private CityEvent? Event { get; set; }
+    private RegistrationFormModel Form { get; set; } = new();
+    private string Message { get; set; } = string.Empty;
+    private string AiText { get; set; } = string.Empty;
+    private bool AiBusy { get; set; }
+    private bool IsFavorite { get; set; }
+
+    private IReadOnlyList<EventAsset> DocumentAssets =>
+        Event?.Assets.Where(x => x.Kind is not EventAssetKind.GalleryImage).ToList() ?? [];
+
+    private IReadOnlyList<string> GalleryAssets =>
+        Event is null
+            ? []
+            : Event.GalleryImageUrls
+                .Concat(Event.Assets.Where(x => x.Kind == EventAssetKind.GalleryImage).Select(x => x.Url))
+                .Distinct()
+                .ToList();
+
+    private string CoverSource => Event?.CoverImageUrl ?? string.Empty;
+
+    private string MapUrl => Event is null
+        ? string.Empty
+        : BuildMapUrl(Event.Latitude, Event.Longitude);
+
+    private bool CanRegister => Event is not null && Event.Status is EventStatus.Published or EventStatus.Rescheduled;
+
+    protected override void OnInitialized()
+    {
+        LoadEvent();
+    }
+
+    protected override void OnParametersSet()
+    {
+        LoadEvent();
+    }
+
+    private void LoadEvent()
+    {
+        Event = EventsService.GetEventById(EventId, Session.CurrentRole, Session.CurrentEmail);
+        IsFavorite = Event is not null && EventsService.GetFavoriteEventIds(Session.CurrentEmail).Contains(Event.Id);
+        Form = new RegistrationFormModel
+        {
+            EventId = EventId,
+            Name = Session.CurrentName,
+            Email = Session.CurrentEmail,
+            GroupSize = 1
+        };
+    }
+
+    private void Register()
+    {
+        if (Event is null)
+        {
+            return;
+        }
+
+        if (!CanRegister)
+        {
+            Message = "Регистрация на это событие недоступна.";
+            return;
+        }
+
+        Form.EventId = Event.Id;
+        Form.Email = Session.CurrentEmail;
+        Form.Name = Session.CurrentName;
+        var result = EventsService.RegisterForEvent(Form);
+        Message = result.Message;
+        if (result.Success)
+        {
+            Nav.NavigateTo("/cabinet/user", forceLoad: false);
+        }
+    }
+
+    private void ToggleFavorite()
+    {
+        if (Event is null || !Session.IsAuthenticated)
+        {
+            return;
+        }
+
+        EventsService.ToggleFavorite(Session.CurrentEmail, Event.Id);
+        IsFavorite = !IsFavorite;
+    }
+
+    private async Task BuildInsight()
+    {
+        if (Event is null)
+        {
+            return;
+        }
+
+        AiBusy = true;
+        try
+        {
+            AiText = await AiService.BuildEventInsightAsync(Event, EventsService.GetCategorySubscriptions(Session.CurrentEmail));
+        }
+        finally
+        {
+            AiBusy = false;
+        }
+    }
+
+    private static string FormatLabel(EventFormat format) => format switch
+    {
+        EventFormat.Offline => "Офлайн",
+        EventFormat.Online => "Онлайн",
+        EventFormat.Hybrid => "Гибрид",
+        _ => format.ToString()
+    };
+
+    private static string PriceLabel(decimal price) => price <= 0 ? "Бесплатно" : $"{price:0} ₽";
+
+    private static string BuildMapUrl(double latitude, double longitude)
+    {
+        var latDiff = 0.03;
+        var lonDiff = 0.06;
+        var bbox = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{longitude - lonDiff:F5}%2C{latitude - latDiff:F5}%2C{longitude + lonDiff:F5}%2C{latitude + latDiff:F5}");
+        var marker = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{latitude:F5}%2C{longitude:F5}");
+        return $"https://www.openstreetmap.org/export/embed.html?bbox={bbox}&layer=mapnik&marker={marker}";
+    }
+
+    private static string EventStatusLabel(EventStatus status) => status switch
+    {
+        EventStatus.Published => "Планируется",
+        EventStatus.Rescheduled => "Перенесено",
+        EventStatus.InProgress => "Идет",
+        EventStatus.Completed => "Завершено",
+        EventStatus.Cancelled => "Отменено",
+        EventStatus.Archived => "Архив",
+        _ => status.ToString()
+    };
+}

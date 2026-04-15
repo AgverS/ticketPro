@@ -1,0 +1,68 @@
+@page "/register"
+@inject CityEventsService EventsService
+@inject PortalSessionService Session
+@inject NavigationManager Nav
+
+<PageTitle>Регистрация</PageTitle>
+
+<section class="auth-page">
+    <div class="container auth-shell">
+        <div class="auth-intro">
+            <p class="eyebrow">Новый аккаунт</p>
+            <h1>Регистрация</h1>
+            <p class="lead">Создайте профиль участника или организатора. Роль администратора назначается из админского кабинета.</p>
+        </div>
+
+        <EditForm Model="Form" OnValidSubmit="Submit" class="auth-card">
+            <DataAnnotationsValidator />
+            <label>
+                Имя
+                <InputText @bind-Value="Form.Name" />
+                <ValidationMessage For="() => Form.Name" />
+            </label>
+            <label>
+                Email
+                <InputText @bind-Value="Form.Email" />
+                <ValidationMessage For="() => Form.Email" />
+            </label>
+            <label>
+                Пароль
+                <InputText @bind-Value="Form.Password" type="password" />
+                <ValidationMessage For="() => Form.Password" />
+            </label>
+            <label>
+                Повтор пароля
+                <InputText @bind-Value="Form.ConfirmPassword" type="password" />
+                <ValidationMessage For="() => Form.ConfirmPassword" />
+            </label>
+            <label>
+                Роль
+                <InputSelect @bind-Value="Form.RequestedRole">
+                    <option value="@AppRole.User">Участник</option>
+                    <option value="@AppRole.Organizer">Организатор</option>
+                </InputSelect>
+            </label>
+            <button class="btn" type="submit">Создать аккаунт</button>
+            <p class="form-message">@Message</p>
+            <a class="auth-link" href="/login">Уже зарегистрированы? Войти</a>
+        </EditForm>
+    </div>
+</section>
+
+@code {
+    private RegisterUserFormModel Form { get; set; } = new();
+    private string Message { get; set; } = string.Empty;
+
+    private void Submit()
+    {
+        var result = EventsService.RegisterAccount(Form);
+        Message = result.Message;
+        if (!result.Success || result.User is null)
+        {
+            return;
+        }
+
+        Session.SignIn(result.User);
+        Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
+    }
+}

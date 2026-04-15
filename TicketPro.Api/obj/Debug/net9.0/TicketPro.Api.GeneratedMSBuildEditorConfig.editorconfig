@@ -36,8 +36,44 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9MYXlvdXQvTWFpbkxheW91dC5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/AdminCabinet.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9BZG1pbkNhYmluZXQucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/Cabinet.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9DYWJpbmV0LnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/EventDetails.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9FdmVudERldGFpbHMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/Events.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9FdmVudHMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
 [/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/Home.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9Ib21lLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/Index.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9JbmRleC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/Login.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9Mb2dpbi5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/OrganizerCabinet.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9Pcmdhbml6ZXJDYWJpbmV0LnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/Register.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9SZWdpc3Rlci5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
+[/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Pages/UserCabinet.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50cy9QYWdlcy9Vc2VyQ2FiaW5ldC5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
 [/Users/annasychova/GitHub/ticketPro/TicketPro.Api/Components/Routes.razor]

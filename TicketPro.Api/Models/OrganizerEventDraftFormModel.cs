@@ -54,6 +54,9 @@ public sealed class OrganizerEventDraftFormModel
     [Range(1, 20000, ErrorMessage = "Лимит мест: 1..20000")]
     public int Capacity { get; set; } = 100;
 
+    [Range(1, 20000, ErrorMessage = "План посещаемости: 1..20000")]
+    public int PlannedAttendance { get; set; } = 80;
+
     [Range(1, 100, ErrorMessage = "Лимит на пользователя: 1..100")]
     public int RegistrationLimitPerUser { get; set; } = 1;
 
@@ -71,6 +74,11 @@ public sealed class OrganizerEventDraftFormModel
     public string ContactInfo { get; set; } = string.Empty;
     public string ExternalLink { get; set; } = string.Empty;
     public string CoverImageUrl { get; set; } = string.Empty;
+    public string PosterUrl { get; set; } = string.Empty;
+    public string ProgramPdfUrl { get; set; } = string.Empty;
+    public string DirectionsSchemeUrl { get; set; } = string.Empty;
+    public string VolunteerInstructionsUrl { get; set; } = string.Empty;
+    public string GalleryUrlsCsv { get; set; } = string.Empty;
 
     public bool AllowComments { get; set; } = true;
     public bool AllowReviews { get; set; } = true;

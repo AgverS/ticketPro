@@ -1,0 +1,20 @@
+@page "/cabinet"
+@inject PortalSessionService Session
+@inject NavigationManager Nav
+
+<PageTitle>Личный кабинет</PageTitle>
+
+<section class="container page-section">
+    <div class="panel">
+        <p class="eyebrow">Навигация</p>
+        <h1>Переадресация в кабинет</h1>
+        <p class="meta">Открываем рабочую область для вашей роли.</p>
+    </div>
+</section>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
+    }
+}
