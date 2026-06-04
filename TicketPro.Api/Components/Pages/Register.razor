@@ -3,36 +3,50 @@
 @inject PortalSessionService Session
 @inject NavigationManager Nav
 
-<PageTitle>Регистрация</PageTitle>
+<PageTitle>Регистрация — TicketPro</PageTitle>
 
 <section class="auth-page">
     <div class="container auth-shell">
         <div class="auth-intro">
             <p class="eyebrow">Новый аккаунт</p>
-            <h1>Регистрация</h1>
-            <p class="lead">Создайте профиль участника или организатора. Роль администратора назначается из админского кабинета.</p>
+            <h1>Присоединяйтесь к платформе</h1>
+            <p class="lead">Создайте профиль участника или организатора городских мероприятий.</p>
+
+            <div style="margin-top: 28px; display: grid; gap: 12px;">
+                <div class="feature-tile" style="padding:18px;">
+                    <h3 style="margin-bottom:6px;">Участник</h3>
+                    <p style="font-size:.86rem; color:var(--muted);">Просматривайте события на карте и в календаре, регистрируйтесь, подписывайтесь на уведомления и ведите историю посещений.</p>
+                </div>
+                <div class="feature-tile" style="padding:18px;">
+                    <h3 style="margin-bottom:6px;">Организатор</h3>
+                    <p style="font-size:.86rem; color:var(--muted);">Создавайте карточки мероприятий, управляйте заявками участников, загружайте медиаматериалы и рассылайте объявления.</p>
+                </div>
+            </div>
         </div>
 
         <EditForm Model="Form" OnValidSubmit="Submit" class="auth-card">
             <DataAnnotationsValidator />
+            <h2 style="margin-bottom:4px;">Создать аккаунт</h2>
+            <p class="meta" style="margin-bottom:8px;">Роль администратора назначается через кабинет администратора</p>
+
             <label>
                 Имя
-                <InputText @bind-Value="Form.Name" />
+                <InputText @bind-Value="Form.Name" placeholder="Ваше имя" />
                 <ValidationMessage For="() => Form.Name" />
             </label>
             <label>
                 Email
-                <InputText @bind-Value="Form.Email" />
+                <InputText @bind-Value="Form.Email" placeholder="you@example.com" />
                 <ValidationMessage For="() => Form.Email" />
             </label>
             <label>
                 Пароль
-                <InputText @bind-Value="Form.Password" type="password" />
+                <InputText @bind-Value="Form.Password" type="password" placeholder="Минимум 6 символов" />
                 <ValidationMessage For="() => Form.Password" />
             </label>
             <label>
                 Повтор пароля
-                <InputText @bind-Value="Form.ConfirmPassword" type="password" />
+                <InputText @bind-Value="Form.ConfirmPassword" type="password" placeholder="Повторите пароль" />
                 <ValidationMessage For="() => Form.ConfirmPassword" />
             </label>
             <label>
@@ -42,9 +56,15 @@
                     <option value="@AppRole.Organizer">Организатор</option>
                 </InputSelect>
             </label>
-            <button class="btn" type="submit">Создать аккаунт</button>
-            <p class="form-message">@Message</p>
-            <a class="auth-link" href="/login">Уже зарегистрированы? Войти</a>
+
+            <button class="btn btn-primary" type="submit" style="width:100%; justify-content:center;">Создать аккаунт</button>
+
+            @if (!string.IsNullOrWhiteSpace(Message))
+            {
+                <p class="form-message">@Message</p>
+            }
+
+            <a class="auth-link" href="/login">Уже зарегистрированы? Войти →</a>
         </EditForm>
     </div>
 </section>
@@ -57,11 +77,7 @@
     {
         var result = EventsService.RegisterAccount(Form);
         Message = result.Message;
-        if (!result.Success || result.User is null)
-        {
-            return;
-        }
-
+        if (!result.Success || result.User is null) return;
         Session.SignIn(result.User);
         Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
     }

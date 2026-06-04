@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("TicketPro.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+8a6390bd43978461ed4c19495369833165919ad8")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+dc989577f2076f1ac1a9d4717a82cc82f87590e8")]
 [assembly: System.Reflection.AssemblyProductAttribute("TicketPro.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("TicketPro.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

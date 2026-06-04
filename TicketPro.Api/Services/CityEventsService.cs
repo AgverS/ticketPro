@@ -74,37 +74,43 @@ public sealed class CityEventsService
             try
             {
                 using var dbContext = _dbContextFactory.CreateDbContext();
-                var record = dbContext.PlatformStates
-                    .AsNoTracking()
-                    .SingleOrDefault(x => x.Id == PlatformStateId);
-
                 _suspendPersistence = true;
+                var seededFromScratch = false;
 
                 try
                 {
-                    if (record is null || string.IsNullOrWhiteSpace(record.PayloadJson))
+                    if (TryRestoreNormalizedStateUnsafe(dbContext))
                     {
-                        SeedStateUnsafe();
+                        return;
                     }
-                    else
+
+                    var record = dbContext.PlatformStates
+                        .AsNoTracking()
+                        .SingleOrDefault(x => x.Id == PlatformStateId);
+
+                    if (record is not null && !string.IsNullOrWhiteSpace(record.PayloadJson))
                     {
                         var snapshot = JsonSerializer.Deserialize<PlatformStateSnapshot>(record.PayloadJson, JsonOptions);
-                        if (snapshot is null)
-                        {
-                            SeedStateUnsafe();
-                        }
-                        else
+                        if (snapshot is not null)
                         {
                             RestoreStateUnsafe(snapshot);
+                            PersistNormalizedStateUnsafe(dbContext);
+                            dbContext.SaveChanges();
+                            return;
                         }
                     }
+
+                    SeedStateUnsafe();
+                    PersistNormalizedStateUnsafe(dbContext);
+                    dbContext.SaveChanges();
+                    seededFromScratch = true;
                 }
                 finally
                 {
                     _suspendPersistence = false;
                 }
 
-                if (record is null)
+                if (seededFromScratch)
                 {
                     AddAudit("system@citypulse.local", AppRole.Admin, "SeedData", "System", 0, "Инициализированы демо-данные платформы.");
                 }
@@ -118,6 +124,124 @@ public sealed class CityEventsService
                 _logger.LogWarning(exception, "Platform state storage is unavailable. Falling back to in-memory state.");
             }
         }
+    }
+
+    private bool TryRestoreNormalizedStateUnsafe(AppDbContext dbContext)
+    {
+        var hasNormalizedData =
+            dbContext.Users.AsNoTracking().Any() ||
+            dbContext.Events.AsNoTracking().Any() ||
+            dbContext.Venues.AsNoTracking().Any();
+
+        if (!hasNormalizedData)
+        {
+            return false;
+        }
+
+        _events.Clear();
+        _events.AddRange(dbContext.Events.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _registrations.Clear();
+        _registrations.AddRange(dbContext.Registrations.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _users.Clear();
+        _users.AddRange(dbContext.Users.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _notificationSettingsByEmail.Clear();
+        foreach (var item in dbContext.NotificationSettings.AsNoTracking())
+        {
+            _notificationSettingsByEmail[NormalizeEmail(item.Email)] = new UserNotificationSettings
+            {
+                EmailEnabled = item.EmailEnabled,
+                PushEnabled = item.PushEnabled,
+                TelegramEnabled = item.TelegramEnabled,
+                InAppEnabled = item.InAppEnabled,
+                ReminderHoursBefore = item.ReminderHoursBefore,
+                TelegramHandle = item.TelegramHandle
+            };
+        }
+
+        _notifications.Clear();
+        _notifications.AddRange(dbContext.Notifications.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _favoritesByUser.Clear();
+        foreach (var group in dbContext.FavoriteEvents.AsNoTracking().ToList().GroupBy(x => NormalizeEmail(x.UserEmail)))
+        {
+            _favoritesByUser[group.Key] = group.Select(x => x.EventId).ToHashSet();
+        }
+
+        _subscriptionsByUser.Clear();
+        foreach (var group in dbContext.CategorySubscriptions.AsNoTracking().ToList().GroupBy(x => NormalizeEmail(x.UserEmail)))
+        {
+            _subscriptionsByUser[group.Key] = group.Select(x => x.Category).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        _venues.Clear();
+        _venues.AddRange(dbContext.Venues.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _venueProposals.Clear();
+        _venueProposals.AddRange(dbContext.VenueProposals.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _comments.Clear();
+        _comments.AddRange(dbContext.Comments.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _reviews.Clear();
+        _reviews.AddRange(dbContext.Reviews.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _reports.Clear();
+        _reports.AddRange(dbContext.Reports.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _auditLog.Clear();
+        _auditLog.AddRange(dbContext.AuditLogEntries.AsNoTracking().OrderBy(x => x.Id).ToList());
+
+        _categories.Clear();
+        _districts.Clear();
+        _tags.Clear();
+        foreach (var entry in dbContext.DirectoryEntries.AsNoTracking())
+        {
+            switch (entry.Type)
+            {
+                case "category":
+                    _categories.Add(entry.Value);
+                    break;
+                case "district":
+                    _districts.Add(entry.Value);
+                    break;
+                case "tag":
+                    _tags.Add(entry.Value);
+                    break;
+            }
+        }
+
+        var settingsRecord = dbContext.SystemSettings.AsNoTracking().SingleOrDefault(x => x.Id == PlatformStateId);
+        _systemSettings = settingsRecord is null
+            ? new SystemSettingsModel()
+            : new SystemSettingsModel
+            {
+                MaxFileUploadMb = settingsRecord.MaxFileUploadMb,
+                AntiSpamMaxCommentsPerHour = settingsRecord.AntiSpamMaxCommentsPerHour,
+                AllowScheduledPublishing = settingsRecord.AllowScheduledPublishing,
+                EventApprovedTemplate = settingsRecord.EventApprovedTemplate,
+                EventRejectedTemplate = settingsRecord.EventRejectedTemplate,
+                EventRescheduledTemplate = settingsRecord.EventRescheduledTemplate,
+                EventCancelledTemplate = settingsRecord.EventCancelledTemplate
+            };
+
+        IndexDirectories();
+        EnsureNotificationSettingsUnsafe();
+        EnsureEventAssetsUnsafe();
+
+        _nextEventId = NextId(_events.Select(x => x.Id));
+        _nextRegistrationId = NextId(_registrations.Select(x => x.Id));
+        _nextVenueId = NextId(_venues.Select(x => x.Id));
+        _nextVenueProposalId = NextId(_venueProposals.Select(x => x.Id));
+        _nextCommentId = NextId(_comments.Select(x => x.Id));
+        _nextReviewId = NextId(_reviews.Select(x => x.Id));
+        _nextReportId = NextId(_reports.Select(x => x.Id));
+        _nextNotificationId = NextId(_notifications.Select(x => x.Id));
+        _nextAuditId = NextId(_auditLog.Select(x => x.Id));
+        _nextUserId = NextId(_users.Select(x => x.Id));
+        return true;
     }
 
     private void RestoreStateUnsafe(PlatformStateSnapshot snapshot)
@@ -274,30 +398,94 @@ public sealed class CityEventsService
         try
         {
             using var dbContext = _dbContextFactory.CreateDbContext();
-            var record = dbContext.PlatformStates.SingleOrDefault(x => x.Id == PlatformStateId);
-            var payloadJson = JsonSerializer.Serialize(BuildSnapshotUnsafe(), JsonOptions);
-
-            if (record is null)
-            {
-                dbContext.PlatformStates.Add(new PlatformStateRecord
-                {
-                    Id = PlatformStateId,
-                    PayloadJson = payloadJson,
-                    UpdatedAtUtc = DateTime.UtcNow
-                });
-            }
-            else
-            {
-                record.PayloadJson = payloadJson;
-                record.UpdatedAtUtc = DateTime.UtcNow;
-            }
-
+            PersistNormalizedStateUnsafe(dbContext);
             dbContext.SaveChanges();
         }
         catch (Exception exception)
         {
             _databaseAvailable = false;
             _logger.LogWarning(exception, "Platform state persistence is unavailable. Changes will remain only in memory.");
+        }
+    }
+
+    private void PersistNormalizedStateUnsafe(AppDbContext dbContext)
+    {
+        dbContext.FavoriteEvents.RemoveRange(dbContext.FavoriteEvents);
+        dbContext.CategorySubscriptions.RemoveRange(dbContext.CategorySubscriptions);
+        dbContext.NotificationSettings.RemoveRange(dbContext.NotificationSettings);
+        dbContext.SystemSettings.RemoveRange(dbContext.SystemSettings);
+        dbContext.DirectoryEntries.RemoveRange(dbContext.DirectoryEntries);
+        dbContext.AuditLogEntries.RemoveRange(dbContext.AuditLogEntries);
+        dbContext.Reports.RemoveRange(dbContext.Reports);
+        dbContext.Reviews.RemoveRange(dbContext.Reviews);
+        dbContext.Comments.RemoveRange(dbContext.Comments);
+        dbContext.VenueProposals.RemoveRange(dbContext.VenueProposals);
+        dbContext.Notifications.RemoveRange(dbContext.Notifications);
+        dbContext.Registrations.RemoveRange(dbContext.Registrations);
+        dbContext.Events.RemoveRange(dbContext.Events);
+        dbContext.Venues.RemoveRange(dbContext.Venues);
+        dbContext.Users.RemoveRange(dbContext.Users);
+
+        dbContext.Users.AddRange(_users.Select(CloneUser));
+        dbContext.Events.AddRange(_events.Select(CloneEvent));
+        dbContext.Registrations.AddRange(_registrations.Select(CloneRegistration));
+        dbContext.Notifications.AddRange(_notifications.Select(CloneNotification));
+        dbContext.Venues.AddRange(_venues.Select(CloneVenue));
+        dbContext.VenueProposals.AddRange(_venueProposals.Select(CloneVenueProposal));
+        dbContext.Comments.AddRange(_comments.Select(CloneComment));
+        dbContext.Reviews.AddRange(_reviews.Select(CloneReview));
+        dbContext.Reports.AddRange(_reports.Select(CloneReport));
+        dbContext.AuditLogEntries.AddRange(_auditLog.Select(CloneAuditLog));
+        dbContext.NotificationSettings.AddRange(_notificationSettingsByEmail.Select(x => new UserNotificationSettingsRecord
+        {
+            Email = x.Key,
+            EmailEnabled = x.Value.EmailEnabled,
+            PushEnabled = x.Value.PushEnabled,
+            TelegramEnabled = x.Value.TelegramEnabled,
+            InAppEnabled = x.Value.InAppEnabled,
+            ReminderHoursBefore = x.Value.ReminderHoursBefore,
+            TelegramHandle = x.Value.TelegramHandle
+        }));
+        dbContext.FavoriteEvents.AddRange(_favoritesByUser.SelectMany(x => x.Value.Select(eventId => new UserFavoriteEvent
+        {
+            UserEmail = x.Key,
+            EventId = eventId
+        })));
+        dbContext.CategorySubscriptions.AddRange(_subscriptionsByUser.SelectMany(x => x.Value.Select(category => new UserCategorySubscription
+        {
+            UserEmail = x.Key,
+            Category = category
+        })));
+        dbContext.DirectoryEntries.AddRange(_categories.Select(x => new DirectoryEntry { Type = "category", Value = x }));
+        dbContext.DirectoryEntries.AddRange(_districts.Select(x => new DirectoryEntry { Type = "district", Value = x }));
+        dbContext.DirectoryEntries.AddRange(_tags.Select(x => new DirectoryEntry { Type = "tag", Value = x }));
+        dbContext.SystemSettings.Add(new SystemSettingsRecord
+        {
+            Id = PlatformStateId,
+            MaxFileUploadMb = _systemSettings.MaxFileUploadMb,
+            AntiSpamMaxCommentsPerHour = _systemSettings.AntiSpamMaxCommentsPerHour,
+            AllowScheduledPublishing = _systemSettings.AllowScheduledPublishing,
+            EventApprovedTemplate = _systemSettings.EventApprovedTemplate,
+            EventRejectedTemplate = _systemSettings.EventRejectedTemplate,
+            EventRescheduledTemplate = _systemSettings.EventRescheduledTemplate,
+            EventCancelledTemplate = _systemSettings.EventCancelledTemplate
+        });
+
+        var record = dbContext.PlatformStates.SingleOrDefault(x => x.Id == PlatformStateId);
+        var payloadJson = JsonSerializer.Serialize(BuildSnapshotUnsafe(), JsonOptions);
+        if (record is null)
+        {
+            dbContext.PlatformStates.Add(new PlatformStateRecord
+            {
+                Id = PlatformStateId,
+                PayloadJson = payloadJson,
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            record.PayloadJson = payloadJson;
+            record.UpdatedAtUtc = DateTime.UtcNow;
         }
     }
 
@@ -334,6 +522,189 @@ public sealed class CityEventsService
             NextUserId = _nextUserId
         };
     }
+
+    private static CityEvent CloneEvent(CityEvent source)
+    {
+        return new CityEvent
+        {
+            Id = source.Id,
+            Title = source.Title,
+            ShortDescription = source.ShortDescription,
+            FullDescription = source.FullDescription,
+            Category = source.Category,
+            Tags = [.. source.Tags],
+            District = source.District,
+            Format = source.Format,
+            AgeRestriction = source.AgeRestriction,
+            AccessibilityLabel = source.AccessibilityLabel,
+            Date = source.Date,
+            Time = source.Time,
+            Place = source.Place,
+            VenueId = source.VenueId,
+            Latitude = source.Latitude,
+            Longitude = source.Longitude,
+            Capacity = source.Capacity,
+            PlannedAttendance = source.PlannedAttendance,
+            RegistrationLimitPerUser = source.RegistrationLimitPerUser,
+            RegistrationDeadline = source.RegistrationDeadline,
+            Price = source.Price,
+            OrganizerEmail = source.OrganizerEmail,
+            OrganizerName = source.OrganizerName,
+            Status = source.Status,
+            ModerationNote = source.ModerationNote,
+            IsRecurring = source.IsRecurring,
+            RecurrenceRule = source.RecurrenceRule,
+            Sessions = source.Sessions.Select(CloneSession).ToList(),
+            ContactInfo = source.ContactInfo,
+            ExternalLink = source.ExternalLink,
+            CoverImageUrl = source.CoverImageUrl,
+            GalleryImageUrls = [.. source.GalleryImageUrls],
+            Assets = source.Assets.Select(CloneAsset).ToList(),
+            AllowComments = source.AllowComments,
+            AllowReviews = source.AllowReviews,
+            AllowGroupRegistration = source.AllowGroupRegistration,
+            RequiresApproval = source.RequiresApproval,
+            WaitlistEnabled = source.WaitlistEnabled,
+            ParticipationRules = source.ParticipationRules,
+            CancellationPolicy = source.CancellationPolicy,
+            DataPolicy = source.DataPolicy,
+            CreatedAtUtc = source.CreatedAtUtc,
+            UpdatedAtUtc = source.UpdatedAtUtc
+        };
+    }
+
+    private static EventSession CloneSession(EventSession source) => new()
+    {
+        Id = source.Id,
+        Date = source.Date,
+        StartTime = source.StartTime,
+        EndTime = source.EndTime
+    };
+
+    private static EventAsset CloneAsset(EventAsset source) => new()
+    {
+        Name = source.Name,
+        Url = source.Url,
+        Kind = source.Kind,
+        Description = source.Description
+    };
+
+    private static ParticipantRegistration CloneRegistration(ParticipantRegistration source) => new()
+    {
+        Id = source.Id,
+        EventId = source.EventId,
+        EventTitle = source.EventTitle,
+        Name = source.Name,
+        Email = source.Email,
+        GroupSize = source.GroupSize,
+        Status = source.Status,
+        IsCheckedIn = source.IsCheckedIn,
+        QrToken = source.QrToken,
+        Answers = source.Answers.Select(x => new RegistrationAnswer { Question = x.Question, Answer = x.Answer }).ToList(),
+        CreatedAtUtc = source.CreatedAtUtc,
+        UpdatedAtUtc = source.UpdatedAtUtc
+    };
+
+    private static UserAccount CloneUser(UserAccount source) => new()
+    {
+        Id = source.Id,
+        Name = source.Name,
+        Email = source.Email,
+        Password = source.Password,
+        Role = source.Role,
+        IsBlocked = source.IsBlocked,
+        BlockedUntilUtc = source.BlockedUntilUtc,
+        BlockReason = source.BlockReason,
+        CreatedAtUtc = source.CreatedAtUtc
+    };
+
+    private static UserNotification CloneNotification(UserNotification source) => new()
+    {
+        Id = source.Id,
+        RecipientEmail = source.RecipientEmail,
+        Channel = source.Channel,
+        Title = source.Title,
+        Message = source.Message,
+        IsRead = source.IsRead,
+        CreatedAtUtc = source.CreatedAtUtc
+    };
+
+    private static Venue CloneVenue(Venue source) => new()
+    {
+        Id = source.Id,
+        Name = source.Name,
+        Address = source.Address,
+        District = source.District,
+        Description = source.Description,
+        Capacity = source.Capacity,
+        IsAccessible = source.IsAccessible,
+        IsPublic = source.IsPublic,
+        Latitude = source.Latitude,
+        Longitude = source.Longitude
+    };
+
+    private static VenueProposal CloneVenueProposal(VenueProposal source) => new()
+    {
+        Id = source.Id,
+        Name = source.Name,
+        Address = source.Address,
+        District = source.District,
+        Capacity = source.Capacity,
+        IsAccessible = source.IsAccessible,
+        Latitude = source.Latitude,
+        Longitude = source.Longitude,
+        ProposedByEmail = source.ProposedByEmail,
+        CreatedAtUtc = source.CreatedAtUtc,
+        Status = source.Status,
+        ModerationNote = source.ModerationNote
+    };
+
+    private static EventComment CloneComment(EventComment source) => new()
+    {
+        Id = source.Id,
+        EventId = source.EventId,
+        AuthorEmail = source.AuthorEmail,
+        AuthorName = source.AuthorName,
+        Text = source.Text,
+        IsHidden = source.IsHidden,
+        CreatedAtUtc = source.CreatedAtUtc
+    };
+
+    private static EventReview CloneReview(EventReview source) => new()
+    {
+        Id = source.Id,
+        EventId = source.EventId,
+        AuthorEmail = source.AuthorEmail,
+        AuthorName = source.AuthorName,
+        Rating = source.Rating,
+        Text = source.Text,
+        IsHidden = source.IsHidden,
+        CreatedAtUtc = source.CreatedAtUtc
+    };
+
+    private static ContentReport CloneReport(ContentReport source) => new()
+    {
+        Id = source.Id,
+        ReporterEmail = source.ReporterEmail,
+        TargetType = source.TargetType,
+        TargetId = source.TargetId,
+        Reason = source.Reason,
+        Status = source.Status,
+        ResolutionNote = source.ResolutionNote,
+        CreatedAtUtc = source.CreatedAtUtc
+    };
+
+    private static AuditLogEntry CloneAuditLog(AuditLogEntry source) => new()
+    {
+        Id = source.Id,
+        ActorEmail = source.ActorEmail,
+        ActorRole = source.ActorRole,
+        Action = source.Action,
+        EntityType = source.EntityType,
+        EntityId = source.EntityId,
+        Details = source.Details,
+        CreatedAtUtc = source.CreatedAtUtc
+    };
 
     private void EnsureNotificationSettingsUnsafe()
     {
@@ -2845,57 +3216,86 @@ public sealed class CityEventsService
         {
             if (!IsAdmin(actorEmail))
             {
-                return "report\taccess_denied";
+                return BuildExcelXmlWorkbook(
+                    "analytics",
+                    ["report", "status"],
+                    [["access_denied", "forbidden"]]);
             }
 
             var reports = GetAnalyticsReports(periodFrom, periodTo, horizonMonths);
-            var sb = new StringBuilder();
+            List<string> headers;
+            List<IReadOnlyList<string>> rows;
 
             switch (reportKind)
             {
                 case AnalyticsReportKind.ParticipantsByCategory:
-                    sb.AppendLine("category\tevent_count\tparticipant_count");
-                    foreach (var item in reports.ParticipantsByCategory)
-                    {
-                        sb.AppendLine($"{item.Category}\t{item.EventCount}\t{item.ParticipantCount}");
-                    }
+                    headers = ["category", "event_count", "participant_count"];
+                    rows = reports.ParticipantsByCategory
+                        .Select(item => (IReadOnlyList<string>)[item.Category, item.EventCount.ToString(), item.ParticipantCount.ToString()])
+                        .ToList();
                     break;
 
                 case AnalyticsReportKind.VenueLoad:
-                    sb.AppendLine("venue\tdistrict\tevent_count\tregistered_participants\tactual_attendance\tcapacity\tregistration_load_percent");
-                    foreach (var item in reports.VenueLoad)
-                    {
-                        sb.AppendLine($"{item.Venue}\t{item.District}\t{item.EventCount}\t{item.RegisteredParticipants}\t{item.ActualAttendance}\t{item.Capacity}\t{item.RegistrationLoadPercent}");
-                    }
+                    headers = ["venue", "district", "event_count", "registered_participants", "actual_attendance", "capacity", "registration_load_percent"];
+                    rows = reports.VenueLoad
+                        .Select(item => (IReadOnlyList<string>)[
+                            item.Venue,
+                            item.District,
+                            item.EventCount.ToString(),
+                            item.RegisteredParticipants.ToString(),
+                            item.ActualAttendance.ToString(),
+                            item.Capacity.ToString(),
+                            item.RegistrationLoadPercent.ToString("0.##")])
+                        .ToList();
                     break;
 
                 case AnalyticsReportKind.OrganizerPerformance:
-                    sb.AppendLine("organizer_name\torganizer_email\tcreated_events\tapproved_events\tsuccessful_events");
-                    foreach (var item in reports.OrganizerPerformance)
-                    {
-                        sb.AppendLine($"{item.OrganizerName}\t{item.OrganizerEmail}\t{item.CreatedEvents}\t{item.ApprovedEvents}\t{item.SuccessfulEvents}");
-                    }
+                    headers = ["organizer_name", "organizer_email", "created_events", "approved_events", "successful_events"];
+                    rows = reports.OrganizerPerformance
+                        .Select(item => (IReadOnlyList<string>)[
+                            item.OrganizerName,
+                            item.OrganizerEmail,
+                            item.CreatedEvents.ToString(),
+                            item.ApprovedEvents.ToString(),
+                            item.SuccessfulEvents.ToString()])
+                        .ToList();
                     break;
 
                 case AnalyticsReportKind.AttendanceVariance:
-                    sb.AppendLine("event_title\torganizer_name\tdate\tplanned_participants\tregistered_participants\tactual_attendance\tattendance_vs_plan_percent");
-                    foreach (var item in reports.AttendanceVariance)
-                    {
-                        sb.AppendLine($"{item.EventTitle}\t{item.OrganizerName}\t{item.Date:yyyy-MM-dd}\t{item.PlannedParticipants}\t{item.RegisteredParticipants}\t{item.ActualAttendance}\t{item.AttendanceVsPlanPercent}");
-                    }
+                    headers = ["event_title", "organizer_name", "date", "planned_participants", "registered_participants", "actual_attendance", "attendance_vs_plan_percent"];
+                    rows = reports.AttendanceVariance
+                        .Select(item => (IReadOnlyList<string>)[
+                            item.EventTitle,
+                            item.OrganizerName,
+                            item.Date.ToString("yyyy-MM-dd"),
+                            item.PlannedParticipants.ToString(),
+                            item.RegisteredParticipants.ToString(),
+                            item.ActualAttendance.ToString(),
+                            item.AttendanceVsPlanPercent.ToString("0.##")])
+                        .ToList();
                     break;
 
                 case AnalyticsReportKind.ApprovedEventsPlan:
-                    sb.AppendLine("title\tcategory\torganizer_name\tvenue\tdate\ttime");
-                    foreach (var item in reports.ApprovedEventsPlan)
-                    {
-                        sb.AppendLine($"{item.Title}\t{item.Category}\t{item.OrganizerName}\t{item.Venue}\t{item.Date:yyyy-MM-dd}\t{item.Time}");
-                    }
+                    headers = ["title", "category", "organizer_name", "venue", "date", "time"];
+                    rows = reports.ApprovedEventsPlan
+                        .Select(item => (IReadOnlyList<string>)[
+                            item.Title,
+                            item.Category,
+                            item.OrganizerName,
+                            item.Venue,
+                            item.Date.ToString("yyyy-MM-dd"),
+                            item.Time])
+                        .ToList();
+                    break;
+
+                default:
+                    headers = ["status"];
+                    rows = [["unsupported_report_kind"]];
                     break;
             }
 
             AddAudit(actorEmail, AppRole.Admin, "ExportAnalyticsSpreadsheet", "Analytics", 0, reportKind.ToString());
-            return sb.ToString();
+            return BuildExcelXmlWorkbook(reportKind.ToString(), headers, rows);
         }
     }
 
@@ -2937,27 +3337,31 @@ public sealed class CityEventsService
             var cityEvent = _events.FirstOrDefault(x => x.Id == eventId);
             if (cityEvent is null || !CanManageEvent(actorEmail, cityEvent))
             {
-                return "id\tname\temail\tstatus\tgroup_size\tcreated_at_utc";
+                return BuildExcelXmlWorkbook(
+                    "participants",
+                    ["status"],
+                    [["access_denied"]]);
             }
 
-            var sb = new StringBuilder();
-            sb.AppendLine("id\tname\temail\tstatus\tgroup_size\tchecked_in\tqr_token\tcreated_at_utc");
-
-            foreach (var reg in _registrations.Where(x => x.EventId == eventId).OrderBy(x => x.Id))
-            {
-                sb.AppendLine(string.Join('\t',
-                    reg.Id,
+            var rows = _registrations
+                .Where(x => x.EventId == eventId)
+                .OrderBy(x => x.Id)
+                .Select(reg => (IReadOnlyList<string>)[
+                    reg.Id.ToString(),
                     reg.Name,
                     reg.Email,
-                    reg.Status,
-                    reg.GroupSize,
-                    reg.IsCheckedIn,
+                    reg.Status.ToString(),
+                    reg.GroupSize.ToString(),
+                    reg.IsCheckedIn ? "true" : "false",
                     reg.QrToken,
-                    reg.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")));
-            }
+                    reg.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")])
+                .ToList();
 
             AddAudit(actorEmail, GetRoleByEmail(actorEmail), "ExportParticipantsXlsx", "CityEvent", eventId, cityEvent.Title);
-            return sb.ToString();
+            return BuildExcelXmlWorkbook(
+                cityEvent.Title,
+                ["id", "name", "email", "status", "group_size", "checked_in", "qr_token", "created_at_utc"],
+                rows);
         }
     }
 
@@ -3133,6 +3537,64 @@ public sealed class CityEventsService
     {
         var clean = value.Replace('"', '\'');
         return $"\"{clean}\"";
+    }
+
+    private static string XmlSafe(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        return value
+            .Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal)
+            .Replace("\"", "&quot;", StringComparison.Ordinal)
+            .Replace("'", "&apos;", StringComparison.Ordinal);
+    }
+
+    private static string BuildExcelXmlWorkbook(string worksheetName, IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\"?>");
+        sb.AppendLine("<?mso-application progid=\"Excel.Sheet\"?>");
+        sb.AppendLine("<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"");
+        sb.AppendLine(" xmlns:o=\"urn:schemas-microsoft-com:office:office\"");
+        sb.AppendLine(" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"");
+        sb.AppendLine(" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">");
+        sb.AppendLine("  <Styles>");
+        sb.AppendLine("    <Style ss:ID=\"Header\">");
+        sb.AppendLine("      <Font ss:Bold=\"1\"/>");
+        sb.AppendLine("      <Interior ss:Color=\"#F3D7DE\" ss:Pattern=\"Solid\"/>");
+        sb.AppendLine("    </Style>");
+        sb.AppendLine("  </Styles>");
+        sb.AppendLine($"  <Worksheet ss:Name=\"{XmlSafe(worksheetName)}\">");
+        sb.AppendLine("    <Table>");
+        sb.AppendLine("      <Row>");
+
+        foreach (var header in headers)
+        {
+            sb.AppendLine($"        <Cell ss:StyleID=\"Header\"><Data ss:Type=\"String\">{XmlSafe(header)}</Data></Cell>");
+        }
+
+        sb.AppendLine("      </Row>");
+
+        foreach (var row in rows)
+        {
+            sb.AppendLine("      <Row>");
+            foreach (var cell in row)
+            {
+                sb.AppendLine($"        <Cell><Data ss:Type=\"String\">{XmlSafe(cell)}</Data></Cell>");
+            }
+
+            sb.AppendLine("      </Row>");
+        }
+
+        sb.AppendLine("    </Table>");
+        sb.AppendLine("  </Worksheet>");
+        sb.AppendLine("</Workbook>");
+        return sb.ToString();
     }
 
     private static string EscapeIcs(string value)

@@ -45,6 +45,15 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+try
+{
+    _ = app.Services.GetRequiredService<CityEventsService>();
+}
+catch (Exception exception)
+{
+    logger.LogWarning(exception, "CityEventsService initialization failed during startup.");
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

@@ -11,13 +11,12 @@
                     <span class="brand-mark">TP</span>
                     <span class="brand-text">
                         <strong>TicketPro</strong>
-                        <small>Городские события</small>
+                        <small>Городские мероприятия</small>
                     </span>
                 </a>
-
                 @if (Session.IsAuthenticated)
                 {
-                    <div class="role-chip">@RoleLabel(Session.CurrentRole): @Session.CurrentName</div>
+                    <span class="role-chip">@RoleLabel(Session.CurrentRole)</span>
                 }
             </div>
 
@@ -26,12 +25,12 @@
                 <NavLink href="/events">События</NavLink>
                 @if (!Session.IsAuthenticated)
                 {
-                    <NavLink href="/login">Вход</NavLink>
+                    <NavLink href="/login">Войти</NavLink>
                     <NavLink href="/register">Регистрация</NavLink>
                 }
                 else
                 {
-                    <NavLink href="/cabinet">Кабинет</NavLink>
+                    <NavLink href="/cabinet">@Session.CurrentName</NavLink>
                     <button class="nav-button" type="button" @onclick="Logout">Выйти</button>
                 }
             </nav>
@@ -46,7 +45,7 @@
         <div class="container footer-grid">
             <div>
                 <strong>TicketPro</strong>
-                <p class="meta">Платформа для участников, организаторов и администраторов городских мероприятий.</p>
+                <p>Платформа для городских мероприятий. Участники, организаторы и администраторы в едином пространстве.</p>
             </div>
             <div>
                 <strong>Навигация</strong>
@@ -60,8 +59,15 @@
             <div>
                 <strong>Кабинет</strong>
                 <div class="footer-links">
-                    <a href="@Session.GetDashboardUrl()">Перейти в кабинет</a>
-                    <a href="/legacy">Технический экран</a>
+                    @if (Session.IsAuthenticated)
+                    {
+                        <a href="@Session.GetDashboardUrl()">Мой кабинет</a>
+                    }
+                    else
+                    {
+                        <a href="/login">Войти</a>
+                        <a href="/register">Создать аккаунт</a>
+                    }
                 </div>
             </div>
         </div>

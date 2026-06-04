@@ -1,18 +1,20 @@
 @page "/"
 @inject PortalSessionService Session
+@inject CityEventsService EventsService
 
-<PageTitle>TicketPro</PageTitle>
+<PageTitle>TicketPro — Городские мероприятия</PageTitle>
 
-<section class="landing-hero">
-    <div class="container landing-grid">
-        <div class="landing-copy">
+<div class="home-hero">
+    <div class="container home-hero-inner">
+        <div class="home-hero-copy">
             <p class="eyebrow">Городская event-платформа</p>
-            <h1>События города в одном сервисе: поиск, участие, организация и администрирование</h1>
+            <h1>Находите события и управляйте мероприятиями</h1>
             <p class="lead">
-                Участники видят карту и календарь, организаторы управляют мероприятиями и заявками, администраторы ведут справочники, права и отчетность.
+                Единый сервис для участников, организаторов и администраторов.
+                Карта города, календарь, регистрация, личные кабинеты и полный цикл управления событиями.
             </p>
             <div class="hero-actions">
-                <a class="btn" href="/events">Смотреть события</a>
+                <a class="btn btn-primary" href="/events">Смотреть события</a>
                 @if (!Session.IsAuthenticated)
                 {
                     <a class="btn btn-ghost" href="/register">Создать аккаунт</a>
@@ -22,41 +24,113 @@
                     <a class="btn btn-ghost" href="@Session.GetDashboardUrl()">Открыть кабинет</a>
                 }
             </div>
+            <div class="home-stats">
+                <div class="home-stat">
+                    <span class="home-stat-label">Роли</span>
+                    <strong class="home-stat-value">3</strong>
+                    <span class="home-stat-desc">Участник, организатор, администратор</span>
+                </div>
+                <div class="home-stat">
+                    <span class="home-stat-label">Просмотр</span>
+                    <strong class="home-stat-value">Карта + Календарь</strong>
+                    <span class="home-stat-desc">Поиск событий в пространстве и времени</span>
+                </div>
+                <div class="home-stat">
+                    <span class="home-stat-label">Регистрация</span>
+                    <strong class="home-stat-value">В один клик</strong>
+                    <span class="home-stat-desc">Заявка, подтверждение, история посещений</span>
+                </div>
+            </div>
         </div>
 
-        <div class="hero-panel">
-            <div class="hero-metric">
-                <strong>3 роли</strong>
-                <span>участник, организатор, администратор</span>
+        <div class="home-visual">
+            <div class="home-visual-card accent-card">
+                <div class="home-visual-top">
+                    <span>Каталог</span>
+                    <span>@Metrics.PublishedEvents опубликовано</span>
+                </div>
+                <h2>Карта и календарь городских событий</h2>
+                <p class="meta">Фильтры по категории, району, формату, цене и дате.</p>
             </div>
-            <div class="hero-metric">
-                <strong>Карта + календарь</strong>
-                <span>просмотр событий в привычных форматах</span>
+            <div class="home-visual-card">
+                <div class="home-visual-top">
+                    <span>Для организаторов</span>
+                    <span>Личный кабинет</span>
+                </div>
+                <h2>Создавайте мероприятия и управляйте участниками</h2>
+                <p class="meta">Редактор карточек, загрузка документов, рассылки, статистика заявок.</p>
             </div>
-            <div class="hero-metric">
-                <strong>Аналитика</strong>
-                <span>отчеты и экспорт в Office-совместимые форматы</span>
+        </div>
+    </div>
+</div>
+
+<section class="features-section">
+    <div class="container">
+        <div class="features-head">
+            <p class="eyebrow">Возможности</p>
+            <h2>Полный цикл управления городскими мероприятиями</h2>
+            <p class="lead">От идеи до отчёта — всё в одной платформе.</p>
+        </div>
+
+        <div class="features-grid">
+            <div class="feature-tile">
+                <div class="feature-tile-num">01</div>
+                <h3>Участник</h3>
+                <p>Ищите события на интерактивной карте и в календарной сетке. Регистрируйтесь, отслеживайте статус заявки в личном кабинете, получайте уведомления и ведите историю посещений.</p>
+            </div>
+            <div class="feature-tile">
+                <div class="feature-tile-num">02</div>
+                <h3>Организатор</h3>
+                <p>Создавайте и редактируйте карточки мероприятий с медиаматериалами. Управляйте списком участников, меняйте статусы, позиционируйте место проведения на карте, рассылайте объявления.</p>
+            </div>
+            <div class="feature-tile">
+                <div class="feature-tile-num">03</div>
+                <h3>Администратор</h3>
+                <p>Модерируйте контент, управляйте правами пользователей, ведите реестр городских площадок. Формируйте аналитические отчёты и экспортируйте их в MS Office.</p>
+            </div>
+            <div class="feature-tile">
+                <div class="feature-tile-num">04</div>
+                <h3>AI-анализ событий</h3>
+                <p>Встроенный AI-сервис анализирует мероприятие с учётом категорий интересов пользователя и помогает принять решение об участии.</p>
+            </div>
+            <div class="feature-tile">
+                <div class="feature-tile-num">05</div>
+                <h3>Аналитика и отчёты</h3>
+                <p>Пять видов статистических отчётов: участники по категориям, загруженность площадок, результативность организаторов, план/факт явки, план мероприятий на квартал.</p>
+            </div>
+            <div class="feature-tile">
+                <div class="feature-tile-num">06</div>
+                <h3>Интерактивная карта</h3>
+                <p>OpenStreetMap с отображением событий на карте города для участников. Leaflet-карта с кликом и перетаскиванием маркера для точного позиционирования локации организаторами.</p>
             </div>
         </div>
     </div>
 </section>
 
-<section class="container feature-section">
-    <div class="section-head">
-        <h2>Как устроен сервис</h2>
-    </div>
-    <div class="feature-grid">
-        <article class="feature-card">
-            <h3>Участнику</h3>
-            <p>Каталог событий, карта города, календарная сетка, детальные карточки, регистрация, уведомления и история посещений.</p>
-        </article>
-        <article class="feature-card">
-            <h3>Организатору</h3>
-            <p>Создание и редактирование карточек, загрузка медиа и документов, работа с координатами, рассылки и список заявок.</p>
-        </article>
-        <article class="feature-card">
-            <h3>Администратору</h3>
-            <p>Справочники, площадки, права доступа, модерация контента, мониторинг действий и аналитическая отчетность.</p>
-        </article>
+<section class="cta-section">
+    <div class="container">
+        <div class="cta-banner">
+            <div>
+                <h2>Готовы начать?</h2>
+                <p>Создайте аккаунт участника или организатора и исследуйте городские мероприятия.</p>
+            </div>
+            @if (!Session.IsAuthenticated)
+            {
+                <a class="btn" href="/register">Создать аккаунт</a>
+            }
+            else
+            {
+                <a class="btn" href="/events">Открыть каталог</a>
+            }
+        </div>
     </div>
 </section>
+
+@code {
+    private DashboardMetrics Metrics { get; set; } = new();
+
+    protected override void OnInitialized()
+    {
+        Metrics = EventsService.GetDashboardMetrics();
+    }
+}

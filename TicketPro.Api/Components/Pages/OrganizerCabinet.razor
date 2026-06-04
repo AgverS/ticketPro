@@ -23,26 +23,26 @@ else
             <div>
                 <p class="eyebrow">Кабинет организатора</p>
                 <h1>@Session.CurrentName</h1>
-                <p class="lead">Управляйте карточками мероприятий, заявками участников, рассылками и локациями из одной понятной рабочей среды.</p>
+                <p class="lead">Создавайте события, управляйте участниками и отправляйте рассылки.</p>
             </div>
             <div class="dashboard-head-actions">
-                <a class="btn btn-ghost" href="/events">Посмотреть публичный каталог</a>
-                <button class="btn" type="button" @onclick="BeginCreate">Новое событие</button>
+                <a class="btn btn-ghost" href="/events">Каталог событий</a>
+                <button class="btn" type="button" @onclick="BeginCreate">+ Новое событие</button>
             </div>
         </header>
 
         <div class="stats-grid">
-            <article class="metric-card">
+            <article class="metric-card mc-accent">
                 <span>Всего событий</span>
                 <strong>@OrganizerEvents.Count</strong>
             </article>
-            <article class="metric-card">
-                <span>На модерации</span>
-                <strong>@OrganizerEvents.Count(x => x.Status == EventStatus.SubmittedForReview)</strong>
-            </article>
-            <article class="metric-card">
+            <article class="metric-card mc-green">
                 <span>Активные публикации</span>
                 <strong>@OrganizerEvents.Count(x => x.Status is EventStatus.Published or EventStatus.Rescheduled or EventStatus.InProgress)</strong>
+            </article>
+            <article class="metric-card mc-amber">
+                <span>На модерации</span>
+                <strong>@OrganizerEvents.Count(x => x.Status == EventStatus.SubmittedForReview)</strong>
             </article>
             <article class="metric-card">
                 <span>Заявки в работе</span>
@@ -51,73 +51,91 @@ else
         </div>
 
         <nav class="dashboard-tabs">
-            <button class="tab-button @(ActiveTab == "events" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("events")'>События</button>
+            <button class="tab-button @(ActiveTab == "events" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("events")'>
+                Мои события
+                @if (OrganizerEvents.Count > 0)
+                {
+                    <span class="tab-badge">@OrganizerEvents.Count</span>
+                }
+            </button>
             <button class="tab-button @(ActiveTab == "editor" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("editor")'>Редактор</button>
-            <button class="tab-button @(ActiveTab == "participants" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("participants")'>Участники</button>
+            <button class="tab-button @(ActiveTab == "participants" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("participants")'>
+                Участники
+                @{ var pendingReg = SelectedRegistrations.Count(x => x.Status is RegistrationStatus.Created or RegistrationStatus.WaitingList); }
+                @if (pendingReg > 0)
+                {
+                    <span class="tab-badge">@pendingReg</span>
+                }
+            </button>
             <button class="tab-button @(ActiveTab == "mailing" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("mailing")'>Рассылки</button>
             <button class="tab-button @(ActiveTab == "venues" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("venues")'>Площадки</button>
         </nav>
 
         @if (ActiveTab == "events")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Мои мероприятия</h2>
-                    <span class="meta">Выберите действие по карточке события</span>
+                    <span class="meta">Следующий шаг по каждому событию показан справа</span>
                 </div>
 
                 @if (OrganizerEvents.Count == 0)
                 {
-                    <p class="empty-state">У вас пока нет мероприятий. Создайте первое событие в редакторе.</p>
+                    <p class="empty-state">У вас пока нет мероприятий. Нажмите «Новое событие» чтобы начать.</p>
                 }
                 else
                 {
                     <div class="list-stack">
                         @foreach (var item in OrganizerEvents)
                         {
-                            <article class="list-card">
-                                <div class="list-card-main">
-                                    <div>
-                                        <strong>@item.Title</strong>
-                                        <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.Time · @item.Place</p>
-                                        <p>@item.ShortDescription</p>
-                                        <div class="chip-row">
-                                            <span class="chip">@item.Category</span>
-                                            <span class="chip">@EventStatusLabel(item.Status)</span>
-                                            <span class="chip">@EventsService.GetAvailableSeats(item.Id) мест свободно</span>
-                                        </div>
-                                        @if (!string.IsNullOrWhiteSpace(item.ModerationNote))
+                            <article class="event-row list-item">
+                                <div class="event-row-body">
+                                    <div class="event-row-head">
+                                        <span class="status-pill @EventStatusClass(item.Status)">@EventStatusLabel(item.Status)</span>
+                                        <strong class="event-row-title">@item.Title</strong>
+                                    </div>
+                                    <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.Time · @item.Place</p>
+                                    <div class="chip-row">
+                                        <span class="chip">@item.Category</span>
+                                        <span class="chip">@EventsService.GetAvailableSeats(item.Id) мест свободно</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(item.ModerationNote))
+                                    {
+                                        <p class="note-box">Комментарий модератора: @item.ModerationNote</p>
+                                    }
+                                    <div class="event-row-links">
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => BeginEdit(item.Id)">Редактировать</button>
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => OpenParticipants(item.Id)">Участники</button>
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => OpenMailing(item.Id)">Рассылка</button>
+                                        <a class="btn btn-ghost btn-small" href="/events/@item.Id">Публичная карточка</a>
+                                        @if (item.Status is not EventStatus.Cancelled and not EventStatus.Completed and not EventStatus.Archived)
                                         {
-                                            <p class="meta">Комментарий модерации: @item.ModerationNote</p>
+                                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => CancelEvent(item.Id)">Отменить</button>
                                         }
+                                        @if (item.Status is EventStatus.Completed or EventStatus.Cancelled)
+                                        {
+                                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ArchiveEvent(item.Id)">В архив</button>
+                                        }
+                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteEvent(item.Id)">Удалить</button>
                                     </div>
                                 </div>
-                                <div class="stack-actions stack-actions-wide">
-                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => BeginEdit(item.Id)">Редактировать</button>
-                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => OpenParticipants(item.Id)">Участники</button>
-                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => OpenMailing(item.Id)">Рассылка</button>
-                                    <a class="btn btn-ghost btn-small" href="/events/@item.Id">Публичная карточка</a>
+                                <div class="event-row-cta">
                                     @if (item.Status is EventStatus.Draft or EventStatus.Rejected)
                                     {
-                                        <button class="btn btn-small" type="button" @onclick="() => SubmitForModeration(item.Id)">На модерацию</button>
+                                        <button class="btn" type="button" @onclick="() => SubmitForModeration(item.Id)">На модерацию →</button>
                                     }
-                                    @if (item.Status is EventStatus.Published or EventStatus.Rescheduled)
+                                    else if (item.Status == EventStatus.SubmittedForReview)
                                     {
-                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => StartEvent(item.Id)">Идет</button>
+                                        <span class="event-cta-waiting">Ожидает проверки</span>
                                     }
-                                    @if (item.Status == EventStatus.InProgress)
+                                    else if (item.Status is EventStatus.Published or EventStatus.Rescheduled)
                                     {
-                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => CompleteEvent(item.Id)">Завершить</button>
+                                        <button class="btn" type="button" @onclick="() => StartEvent(item.Id)">Начать событие →</button>
                                     }
-                                    @if (item.Status is not EventStatus.Cancelled and not EventStatus.Completed and not EventStatus.Archived)
+                                    else if (item.Status == EventStatus.InProgress)
                                     {
-                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => CancelEvent(item.Id)">Отменить</button>
+                                        <button class="btn" type="button" @onclick="() => CompleteEvent(item.Id)">Завершить →</button>
                                     }
-                                    @if (item.Status is EventStatus.Completed or EventStatus.Cancelled)
-                                    {
-                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => ArchiveEvent(item.Id)">В архив</button>
-                                    }
-                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteEvent(item.Id)">Удалить</button>
                                 </div>
                             </article>
                         }
@@ -126,13 +144,13 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(EventsMessage))
                 {
-                    <p class="form-message">@EventsMessage</p>
+                    <p class="form-message" style="margin-top:12px">@EventsMessage</p>
                 }
             </section>
         }
         else if (ActiveTab == "editor")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <div>
                         <h2>@(EditingEventId.HasValue ? "Редактирование карточки" : "Создание мероприятия")</h2>
@@ -144,239 +162,279 @@ else
                     }
                 </div>
 
+                <nav class="wizard-nav" aria-label="Разделы редактора">
+                    <a class="wizard-step" href="#sec-basic">
+                        <span class="wizard-step-num">1</span>Основное
+                    </a>
+                    <a class="wizard-step" href="#sec-schedule">
+                        <span class="wizard-step-num">2</span>Расписание
+                    </a>
+                    <a class="wizard-step" href="#sec-settings">
+                        <span class="wizard-step-num">3</span>Настройки
+                    </a>
+                    <a class="wizard-step" href="#sec-media">
+                        <span class="wizard-step-num">4</span>Медиа
+                    </a>
+                </nav>
+
                 <EditForm Model="Draft" OnValidSubmit="SaveDraft" class="stack-form">
                     <DataAnnotationsValidator />
 
-                    <div class="editor-grid">
-                        <label>
-                            Название
-                            <InputText @bind-Value="Draft.Title" />
-                            <ValidationMessage For="() => Draft.Title" />
-                        </label>
-                        <label>
-                            Категория
-                            <InputSelect @bind-Value="Draft.Category">
-                                @foreach (var category in CategoryOptions)
-                                {
-                                    <option value="@category">@category</option>
-                                }
-                            </InputSelect>
-                        </label>
-                        <label>
-                            Теги
-                            <InputText @bind-Value="Draft.TagsCsv" />
-                        </label>
-                        <label>
-                            Район
-                            <InputSelect @bind-Value="Draft.District">
-                                @foreach (var district in DistrictOptions)
-                                {
-                                    <option value="@district">@district</option>
-                                }
-                            </InputSelect>
-                        </label>
-                        <label>
-                            Формат
-                            <InputSelect @bind-Value="Draft.Format">
-                                @foreach (var format in Enum.GetValues<EventFormat>())
-                                {
-                                    <option value="@format">@FormatLabel(format)</option>
-                                }
-                            </InputSelect>
-                        </label>
-                        <label>
-                            Возрастное ограничение
-                            <InputText @bind-Value="Draft.AgeRestriction" />
-                        </label>
-                        <label class="editor-wide">
-                            Краткое описание
-                            <InputTextArea @bind-Value="Draft.ShortDescription" />
-                            <ValidationMessage For="() => Draft.ShortDescription" />
-                        </label>
-                        <label class="editor-wide">
-                            Полное описание
-                            <InputTextArea @bind-Value="Draft.FullDescription" />
-                            <ValidationMessage For="() => Draft.FullDescription" />
-                        </label>
-                    </div>
-
-                    <div class="editor-grid">
-                        <label>
-                            Дата
-                            <InputDate @bind-Value="Draft.Date" />
-                            <ValidationMessage For="() => Draft.Date" />
-                        </label>
-                        <label>
-                            Время
-                            <InputText @bind-Value="Draft.Time" />
-                            <ValidationMessage For="() => Draft.Time" />
-                        </label>
-                        <label>
-                            Дедлайн регистрации
-                            <InputDate @bind-Value="Draft.RegistrationDeadline" />
-                        </label>
-                        <label>
-                            Площадка
-                            <InputSelect @bind-Value="Draft.VenueId">
-                                <option value="">Своя локация</option>
-                                @foreach (var venue in Venues)
-                                {
-                                    <option value="@venue.Id">@venue.Name</option>
-                                }
-                            </InputSelect>
-                        </label>
-                        <div class="inline-actions align-end">
-                            <button class="btn btn-ghost" type="button" @onclick="ApplySelectedVenue">Подтянуть данные площадки</button>
+                    <div id="sec-basic" class="wizard-section">
+                        <div class="wizard-section-head">
+                            <span class="wizard-section-num">1</span>
+                            <h3>Основная информация</h3>
                         </div>
-                        <label>
-                            Название локации
-                            <InputText @bind-Value="Draft.Place" />
-                            <ValidationMessage For="() => Draft.Place" />
-                        </label>
-                        <label>
-                            Широта
-                            <InputNumber id="organizer-latitude" @bind-Value="Draft.Latitude" />
-                        </label>
-                        <label>
-                            Долгота
-                            <InputNumber id="organizer-longitude" @bind-Value="Draft.Longitude" />
-                        </label>
-                        <label>
-                            Вместимость
-                            <InputNumber @bind-Value="Draft.Capacity" />
-                        </label>
-                        <label>
-                            План участников
-                            <InputNumber @bind-Value="Draft.PlannedAttendance" />
-                        </label>
-                        <label>
-                            Лимит на пользователя
-                            <InputNumber @bind-Value="Draft.RegistrationLimitPerUser" />
-                        </label>
-                        <label>
-                            Доступность
-                            <InputText @bind-Value="Draft.AccessibilityLabel" />
-                        </label>
-                    </div>
-
-                    <div class="map-picker-shell">
-                        <div class="section-head">
-                            <h3>Точное позиционирование</h3>
-                            <span class="meta">Кликните по карте или перетащите маркер</span>
+                        <div class="editor-grid">
+                            <label>
+                                Название
+                                <InputText @bind-Value="Draft.Title" />
+                                <ValidationMessage For="() => Draft.Title" />
+                            </label>
+                            <label>
+                                Категория
+                                <InputSelect @bind-Value="Draft.Category">
+                                    @foreach (var category in CategoryOptions)
+                                    {
+                                        <option value="@category">@category</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <label>
+                                Теги
+                                <InputText @bind-Value="Draft.TagsCsv" />
+                            </label>
+                            <label>
+                                Район
+                                <InputSelect @bind-Value="Draft.District">
+                                    @foreach (var district in DistrictOptions)
+                                    {
+                                        <option value="@district">@district</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <label>
+                                Формат
+                                <InputSelect @bind-Value="Draft.Format">
+                                    @foreach (var format in Enum.GetValues<EventFormat>())
+                                    {
+                                        <option value="@format">@FormatLabel(format)</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <label>
+                                Возрастное ограничение
+                                <InputText @bind-Value="Draft.AgeRestriction" />
+                            </label>
+                            <label class="editor-wide">
+                                Краткое описание
+                                <InputTextArea @bind-Value="Draft.ShortDescription" />
+                                <ValidationMessage For="() => Draft.ShortDescription" />
+                            </label>
+                            <label class="editor-wide">
+                                Полное описание
+                                <InputTextArea @bind-Value="Draft.FullDescription" />
+                                <ValidationMessage For="() => Draft.FullDescription" />
+                            </label>
                         </div>
-                        <div id="organizer-map-picker" class="map-picker-canvas"></div>
                     </div>
 
-                    <div class="editor-grid">
-                        <label>
-                            Контакты
-                            <InputText @bind-Value="Draft.ContactInfo" />
-                        </label>
-                        <label>
-                            Внешняя ссылка
-                            <InputText @bind-Value="Draft.ExternalLink" />
-                        </label>
-                        <label>
-                            Бесплатное событие
-                            <InputCheckbox @bind-Value="Draft.IsFree" />
-                        </label>
-                        <label>
-                            Стоимость
-                            <InputNumber @bind-Value="Draft.Price" />
-                        </label>
-                    </div>
-
-                    <div class="editor-grid editor-grid-toggles">
-                        <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.AllowComments" /><span>Разрешить комментарии</span></label>
-                        <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.AllowReviews" /><span>Разрешить отзывы</span></label>
-                        <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.AllowGroupRegistration" /><span>Разрешить групповые заявки</span></label>
-                        <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.RequiresApproval" /><span>Подтверждать заявки вручную</span></label>
-                        <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.WaitlistEnabled" /><span>Лист ожидания</span></label>
-                        <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.IsRecurring" /><span>Повторяющееся событие</span></label>
-                    </div>
-
-                    <div class="editor-grid">
-                        <label class="editor-wide">
-                            Правила участия
-                            <InputTextArea @bind-Value="Draft.ParticipationRules" />
-                        </label>
-                        <label class="editor-wide">
-                            Политика отмены
-                            <InputTextArea @bind-Value="Draft.CancellationPolicy" />
-                        </label>
-                        <label class="editor-wide">
-                            Политика данных
-                            <InputTextArea @bind-Value="Draft.DataPolicy" />
-                        </label>
-                    </div>
-
-                    <div class="upload-grid">
-                        <article class="upload-card">
-                            <h3>Обложка события</h3>
-                            <InputFile OnChange="UploadCoverAsync" accept="image/*" />
-                            @if (!string.IsNullOrWhiteSpace(Draft.CoverImageUrl))
-                            {
-                                <img class="upload-preview" src="@Draft.CoverImageUrl" alt="Обложка" />
-                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearCover">Удалить</button>
-                            }
-                        </article>
-                        <article class="upload-card">
-                            <h3>Афиша</h3>
-                            <InputFile OnChange="UploadPosterAsync" accept="image/*" />
-                            @if (!string.IsNullOrWhiteSpace(Draft.PosterUrl))
-                            {
-                                <img class="upload-preview" src="@Draft.PosterUrl" alt="Афиша" />
-                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearPoster">Удалить</button>
-                            }
-                        </article>
-                        <article class="upload-card">
-                            <h3>Программа PDF</h3>
-                            <InputFile OnChange="UploadProgramAsync" accept=".pdf,application/pdf" />
-                            @if (!string.IsNullOrWhiteSpace(Draft.ProgramPdfUrl))
-                            {
-                                <a class="btn btn-ghost btn-small" href="@Draft.ProgramPdfUrl" target="_blank" rel="noopener noreferrer">Открыть PDF</a>
-                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearProgram">Удалить</button>
-                            }
-                        </article>
-                        <article class="upload-card">
-                            <h3>Схема проезда</h3>
-                            <InputFile OnChange="UploadDirectionsAsync" accept="image/*,.pdf,application/pdf" />
-                            @if (!string.IsNullOrWhiteSpace(Draft.DirectionsSchemeUrl))
-                            {
-                                <a class="btn btn-ghost btn-small" href="@Draft.DirectionsSchemeUrl" target="_blank" rel="noopener noreferrer">Открыть файл</a>
-                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearDirections">Удалить</button>
-                            }
-                        </article>
-                        <article class="upload-card">
-                            <h3>Инструкция для волонтеров</h3>
-                            <InputFile OnChange="UploadVolunteerAsync" accept=".pdf,image/*" />
-                            @if (!string.IsNullOrWhiteSpace(Draft.VolunteerInstructionsUrl))
-                            {
-                                <a class="btn btn-ghost btn-small" href="@Draft.VolunteerInstructionsUrl" target="_blank" rel="noopener noreferrer">Открыть файл</a>
-                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearVolunteer">Удалить</button>
-                            }
-                        </article>
-                    </div>
-
-                    <div class="dashboard-card dashboard-card-soft">
-                        <div class="section-head">
-                            <h3>Галерея</h3>
-                            <span class="meta">Можно загрузить несколько изображений</span>
+                    <div id="sec-schedule" class="wizard-section">
+                        <div class="wizard-section-head">
+                            <span class="wizard-section-num">2</span>
+                            <h3>Расписание и место</h3>
                         </div>
-                        <InputFile OnChange="UploadGalleryAsync" accept="image/*" multiple />
-                        @if (GalleryItems.Count > 0)
-                        {
-                            <div class="gallery-preview-grid">
-                                @for (var i = 0; i < GalleryItems.Count; i++)
-                                {
-                                    var index = i;
-                                    <article class="gallery-thumb">
-                                        <img src="@GalleryItems[index]" alt="Фото события" />
-                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => RemoveGalleryImage(index)">Убрать</button>
-                                    </article>
-                                }
+                        <div class="editor-grid">
+                            <label>
+                                Дата
+                                <InputDate @bind-Value="Draft.Date" />
+                                <ValidationMessage For="() => Draft.Date" />
+                            </label>
+                            <label>
+                                Время
+                                <InputText @bind-Value="Draft.Time" />
+                            </label>
+                            <label>
+                                Дедлайн регистрации
+                                <InputDate @bind-Value="Draft.RegistrationDeadline" />
+                            </label>
+                            <label>
+                                Площадка
+                                <InputSelect @bind-Value="Draft.VenueId">
+                                    <option value="">Своя локация</option>
+                                    @foreach (var venue in Venues)
+                                    {
+                                        <option value="@venue.Id">@venue.Name</option>
+                                    }
+                                </InputSelect>
+                            </label>
+                            <div class="inline-actions align-end">
+                                <button class="btn btn-ghost" type="button" @onclick="ApplySelectedVenue">Подтянуть данные площадки</button>
                             </div>
-                        }
+                            <label>
+                                Название локации
+                                <InputText @bind-Value="Draft.Place" />
+                                <ValidationMessage For="() => Draft.Place" />
+                            </label>
+                            <label>
+                                Широта
+                                <InputNumber id="organizer-latitude" @bind-Value="Draft.Latitude" />
+                            </label>
+                            <label>
+                                Долгота
+                                <InputNumber id="organizer-longitude" @bind-Value="Draft.Longitude" />
+                            </label>
+                            <label>
+                                Вместимость
+                                <InputNumber @bind-Value="Draft.Capacity" />
+                            </label>
+                            <label>
+                                План участников
+                                <InputNumber @bind-Value="Draft.PlannedAttendance" />
+                            </label>
+                            <label>
+                                Лимит на пользователя
+                                <InputNumber @bind-Value="Draft.RegistrationLimitPerUser" />
+                            </label>
+                            <label>
+                                Доступность
+                                <InputText @bind-Value="Draft.AccessibilityLabel" />
+                            </label>
+                        </div>
+
+                        <div class="map-picker-shell">
+                            <div class="section-head">
+                                <h3>Точное позиционирование</h3>
+                                <span class="meta">Кликните по карте или перетащите маркер</span>
+                            </div>
+                            <div id="organizer-map-picker" class="map-picker-canvas"></div>
+                        </div>
+                    </div>
+
+                    <div id="sec-settings" class="wizard-section">
+                        <div class="wizard-section-head">
+                            <span class="wizard-section-num">3</span>
+                            <h3>Настройки и правила</h3>
+                        </div>
+
+                        <div class="editor-grid">
+                            <label>
+                                Контакты
+                                <InputText @bind-Value="Draft.ContactInfo" />
+                            </label>
+                            <label>
+                                Внешняя ссылка
+                                <InputText @bind-Value="Draft.ExternalLink" />
+                            </label>
+                            <label>
+                                Бесплатное событие
+                                <InputCheckbox @bind-Value="Draft.IsFree" />
+                            </label>
+                            <label>
+                                Стоимость
+                                <InputNumber @bind-Value="Draft.Price" />
+                            </label>
+                        </div>
+
+                        <div class="editor-grid editor-grid-toggles">
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.AllowComments" /><span>Разрешить комментарии</span></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.AllowReviews" /><span>Разрешить отзывы</span></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.AllowGroupRegistration" /><span>Групповые заявки</span></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.RequiresApproval" /><span>Ручное подтверждение</span></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.WaitlistEnabled" /><span>Лист ожидания</span></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="Draft.IsRecurring" /><span>Повторяющееся событие</span></label>
+                        </div>
+
+                        <div class="editor-grid">
+                            <label class="editor-wide">
+                                Правила участия
+                                <InputTextArea @bind-Value="Draft.ParticipationRules" />
+                            </label>
+                            <label class="editor-wide">
+                                Политика отмены
+                                <InputTextArea @bind-Value="Draft.CancellationPolicy" />
+                            </label>
+                            <label class="editor-wide">
+                                Политика данных
+                                <InputTextArea @bind-Value="Draft.DataPolicy" />
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="sec-media" class="wizard-section">
+                        <div class="wizard-section-head">
+                            <span class="wizard-section-num">4</span>
+                            <h3>Медиафайлы</h3>
+                        </div>
+
+                        <div class="upload-grid">
+                            <article class="upload-card">
+                                <h3>Обложка события</h3>
+                                <InputFile OnChange="UploadCoverAsync" accept="image/*" />
+                                @if (!string.IsNullOrWhiteSpace(Draft.CoverImageUrl))
+                                {
+                                    <img class="upload-preview" src="@Draft.CoverImageUrl" alt="Обложка" />
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearCover">Удалить</button>
+                                }
+                            </article>
+                            <article class="upload-card">
+                                <h3>Афиша</h3>
+                                <InputFile OnChange="UploadPosterAsync" accept="image/*" />
+                                @if (!string.IsNullOrWhiteSpace(Draft.PosterUrl))
+                                {
+                                    <img class="upload-preview" src="@Draft.PosterUrl" alt="Афиша" />
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearPoster">Удалить</button>
+                                }
+                            </article>
+                            <article class="upload-card">
+                                <h3>Программа PDF</h3>
+                                <InputFile OnChange="UploadProgramAsync" accept=".pdf,application/pdf" />
+                                @if (!string.IsNullOrWhiteSpace(Draft.ProgramPdfUrl))
+                                {
+                                    <a class="btn btn-ghost btn-small" href="@Draft.ProgramPdfUrl" target="_blank" rel="noopener noreferrer">Открыть PDF</a>
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearProgram">Удалить</button>
+                                }
+                            </article>
+                            <article class="upload-card">
+                                <h3>Схема проезда</h3>
+                                <InputFile OnChange="UploadDirectionsAsync" accept="image/*,.pdf,application/pdf" />
+                                @if (!string.IsNullOrWhiteSpace(Draft.DirectionsSchemeUrl))
+                                {
+                                    <a class="btn btn-ghost btn-small" href="@Draft.DirectionsSchemeUrl" target="_blank" rel="noopener noreferrer">Открыть файл</a>
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearDirections">Удалить</button>
+                                }
+                            </article>
+                            <article class="upload-card">
+                                <h3>Инструкция для волонтеров</h3>
+                                <InputFile OnChange="UploadVolunteerAsync" accept=".pdf,image/*" />
+                                @if (!string.IsNullOrWhiteSpace(Draft.VolunteerInstructionsUrl))
+                                {
+                                    <a class="btn btn-ghost btn-small" href="@Draft.VolunteerInstructionsUrl" target="_blank" rel="noopener noreferrer">Открыть файл</a>
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="ClearVolunteer">Удалить</button>
+                                }
+                            </article>
+                        </div>
+
+                        <div class="dashboard-card dashboard-card-soft">
+                            <div class="section-head">
+                                <h3>Галерея</h3>
+                                <span class="meta">Можно загрузить несколько изображений</span>
+                            </div>
+                            <InputFile OnChange="UploadGalleryAsync" accept="image/*" multiple />
+                            @if (GalleryItems.Count > 0)
+                            {
+                                <div class="gallery-preview-grid">
+                                    @for (var i = 0; i < GalleryItems.Count; i++)
+                                    {
+                                        var index = i;
+                                        <article class="gallery-thumb">
+                                            <img src="@GalleryItems[index]" alt="Фото события" />
+                                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => RemoveGalleryImage(index)">Убрать</button>
+                                        </article>
+                                    }
+                                </div>
+                            }
+                        </div>
                     </div>
 
                     <div class="inline-actions">
@@ -387,7 +445,7 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(EditorMessage))
                 {
-                    <p class="form-message">@EditorMessage</p>
+                    <p class="form-message" style="margin-top:12px">@EditorMessage</p>
                 }
                 @if (!string.IsNullOrWhiteSpace(UploadMessage))
                 {
@@ -397,10 +455,10 @@ else
         }
         else if (ActiveTab == "participants")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Управление участниками</h2>
-                    <span class="meta">Подтверждение, отклонение, отметка явки и экспорт списка</span>
+                    <span class="meta">Подтверждение, отклонение, отметка явки и экспорт</span>
                 </div>
 
                 <div class="toolbar-row">
@@ -419,7 +477,7 @@ else
                     @if (!string.IsNullOrWhiteSpace(ParticipantsCsvContent))
                     {
                         <a class="btn btn-ghost" href="@ParticipantsCsvHref" download="participants.csv">CSV</a>
-                        <a class="btn btn-ghost" href="@ParticipantsSpreadsheetHref" download="participants.xls">XLS</a>
+                        <a class="btn btn-ghost" href="@ParticipantsSpreadsheetHref" download="participants-excel.xml">Excel XML</a>
                     }
                 </div>
 
@@ -432,7 +490,7 @@ else
                     <div class="list-stack">
                         @foreach (var registration in SelectedRegistrations)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div>
                                     <strong>@registration.Name</strong>
                                     <p class="meta">@registration.Email · @registration.GroupSize чел.</p>
@@ -451,13 +509,13 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(ParticipantsMessage))
                 {
-                    <p class="form-message">@ParticipantsMessage</p>
+                    <p class="form-message" style="margin-top:12px">@ParticipantsMessage</p>
                 }
             </section>
         }
         else if (ActiveTab == "mailing")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Рассылка участникам</h2>
                     <span class="meta">Отправка уведомлений зарегистрированным участникам</span>
@@ -490,21 +548,19 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(AnnouncementMessage))
                 {
-                    <p class="form-message">@AnnouncementMessage</p>
+                    <p class="form-message" style="margin-top:12px">@AnnouncementMessage</p>
                 }
             </section>
         }
         else if (ActiveTab == "venues")
         {
-            <section class="dashboard-card">
-                <div class="section-head">
-                    <h2>Локации и предложения по площадкам</h2>
-                    <span class="meta">Можно предложить новую площадку для включения в городской реестр</span>
-                </div>
-
+            <section class="animate-tab">
                 <div class="dashboard-grid dashboard-grid-slim">
-                    <div class="dashboard-card dashboard-card-soft">
-                        <h3>Доступные площадки</h3>
+                    <div class="dashboard-card">
+                        <div class="section-head">
+                            <h3>Доступные площадки</h3>
+                            <span class="meta">@Venues.Count в реестре</span>
+                        </div>
                         @if (Venues.Count == 0)
                         {
                             <p class="empty-state">Справочник площадок пока пуст.</p>
@@ -514,7 +570,7 @@ else
                             <div class="list-stack">
                                 @foreach (var venue in Venues)
                                 {
-                                    <article class="list-card">
+                                    <article class="list-card list-item">
                                         <div>
                                             <strong>@venue.Name</strong>
                                             <p class="meta">@venue.District · @venue.Address</p>
@@ -526,8 +582,9 @@ else
                         }
                     </div>
 
-                    <div class="dashboard-card dashboard-card-soft">
+                    <div class="dashboard-card">
                         <h3>Предложить новую площадку</h3>
+                        <p class="meta" style="margin-bottom:16px">Ваше предложение будет рассмотрено администратором.</p>
                         <EditForm Model="VenueProposal" OnValidSubmit="SubmitVenueProposal" class="stack-form">
                             <label>
                                 Название
@@ -559,13 +616,13 @@ else
                             </label>
                             <button class="btn" type="submit">Отправить на модерацию</button>
                         </EditForm>
+
+                        @if (!string.IsNullOrWhiteSpace(VenueMessage))
+                        {
+                            <p class="form-message" style="margin-top:12px">@VenueMessage</p>
+                        }
                     </div>
                 </div>
-
-                @if (!string.IsNullOrWhiteSpace(VenueMessage))
-                {
-                    <p class="form-message">@VenueMessage</p>
-                }
             </section>
         }
     </section>
@@ -944,13 +1001,9 @@ else
     }
 
     private void ClearCover() => Draft.CoverImageUrl = string.Empty;
-
     private void ClearPoster() => Draft.PosterUrl = string.Empty;
-
     private void ClearProgram() => Draft.ProgramPdfUrl = string.Empty;
-
     private void ClearDirections() => Draft.DirectionsSchemeUrl = string.Empty;
-
     private void ClearVolunteer() => Draft.VolunteerInstructionsUrl = string.Empty;
 
     private void RemoveGalleryImage(int index)
@@ -997,6 +1050,20 @@ else
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Distinct(StringComparer.Ordinal);
     }
+
+    private static string EventStatusClass(EventStatus status) => status switch
+    {
+        EventStatus.Draft => "sp-draft",
+        EventStatus.SubmittedForReview => "sp-pending",
+        EventStatus.Published => "sp-published",
+        EventStatus.Rescheduled => "sp-pending",
+        EventStatus.InProgress => "sp-progress",
+        EventStatus.Completed => "sp-done",
+        EventStatus.Cancelled => "sp-cancelled",
+        EventStatus.Archived => "sp-done",
+        EventStatus.Rejected => "sp-rejected",
+        _ => "sp-draft"
+    };
 
     private static string EventStatusLabel(EventStatus status) => status switch
     {

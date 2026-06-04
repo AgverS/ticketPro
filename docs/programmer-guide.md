@@ -15,18 +15,27 @@
 - `TicketPro.Api/Models/*` — доменные модели, отчетные DTO и настройки.
 
 ## Хранение данных
-Приложение использует таблицу `PlatformStates` в PostgreSQL. В ней хранится JSON-снимок платформы:
-- пользователи;
-- события;
-- регистрации;
-- уведомления;
-- площадки;
-- справочники;
-- отзывы, комментарии, жалобы;
-- аудит;
-- системные настройки.
+Приложение использует PostgreSQL как основное постоянное хранилище. Состояние платформы разложено по отдельным таблицам:
+- `Users`
+- `Events`
+- `Registrations`
+- `Notifications`
+- `NotificationSettings`
+- `Venues`
+- `VenueProposals`
+- `Comments`
+- `Reviews`
+- `Reports`
+- `AuditLogEntries`
+- `DirectoryEntries`
+- `FavoriteEvents`
+- `CategorySubscriptions`
+- `SystemSettings`
 
-Такой подход позволяет сохранить существующую бизнес-логику `CityEventsService` и одновременно обеспечить постоянное хранение.
+Таблица `PlatformStates` оставлена как совместимый fallback/backup для уже существующих данных. При старте `CityEventsService`:
+1. пытается загрузить данные из нормализованных таблиц;
+2. если таблицы пусты, читает старый snapshot из `PlatformStates`;
+3. раскладывает snapshot по новым таблицам и далее работает уже с ними.
 
 ## Конфигурация
 Основные настройки находятся в:
@@ -64,11 +73,21 @@ dotnet run --project TicketPro.Api/TicketPro.Api.csproj
 При старте приложение:
 - применяет миграции EF Core;
 - гарантирует наличие таблицы `PlatformStates`;
-- загружает сохраненное состояние или создает seed-данные.
+- инициализирует `CityEventsService`;
+- загружает данные из нормализованных таблиц или переносит их из legacy snapshot;
+- при пустой БД создает seed-данные.
 
 ## Расширение
 Рекомендуемые точки развития:
-- вынести `CityEventsService` из snapshot-подхода в нормализованные таблицы;
 - заменить URL-вложения на реальную загрузку файлов в файловое хранилище или S3-совместимый storage;
 - разбить `Home.razor` на отдельные компоненты по ролям;
 - покрыть `CityEventsService` интеграционными тестами на PostgreSQL test container.
+
+## Экспорт в MS Office
+- отчеты администратора и список участников организатора экспортируются в двух форматах:
+- `CSV` для универсального импорта;
+- `Excel XML (SpreadsheetML)` для прямого открытия в Microsoft Excel без сторонних библиотек.
+
+SpreadsheetML формируется в `TicketPro.Api/Services/CityEventsService.cs` методами:
+- `BuildAnalyticsSpreadsheetText(...)`;
+- `BuildParticipantsSpreadsheetText(...)`.

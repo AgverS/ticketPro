@@ -21,24 +21,24 @@ else
             <div>
                 <p class="eyebrow">Кабинет администратора</p>
                 <h1>Управление платформой</h1>
-                <p class="lead">Пользователи, права, модерация, справочники, площадки, системные параметры и аналитика разделены на отдельные рабочие секции.</p>
+                <p class="lead">Пользователи, модерация, справочники, площадки, аналитика и системные параметры.</p>
             </div>
         </header>
 
         <div class="stats-grid">
-            <article class="metric-card">
-                <span>События</span>
+            <article class="metric-card mc-accent">
+                <span>Всего событий</span>
                 <strong>@Metrics.TotalEvents</strong>
             </article>
-            <article class="metric-card">
+            <article class="metric-card mc-amber">
                 <span>На модерации</span>
                 <strong>@Metrics.PendingModerationEvents</strong>
             </article>
-            <article class="metric-card">
+            <article class="metric-card mc-green">
                 <span>Пользователи</span>
                 <strong>@Metrics.TotalUsers</strong>
             </article>
-            <article class="metric-card">
+            <article class="metric-card mc-red">
                 <span>Открытые жалобы</span>
                 <strong>@Metrics.OpenReports</strong>
             </article>
@@ -46,9 +46,27 @@ else
 
         <nav class="dashboard-tabs">
             <button class="tab-button @(ActiveTab == "overview" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("overview")'>Обзор</button>
-            <button class="tab-button @(ActiveTab == "moderation" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("moderation")'>Модерация</button>
-            <button class="tab-button @(ActiveTab == "users" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("users")'>Пользователи</button>
-            <button class="tab-button @(ActiveTab == "venues" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("venues")'>Площадки</button>
+            <button class="tab-button @(ActiveTab == "moderation" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("moderation")'>
+                Модерация
+                @if (ModerationQueue.Count > 0)
+                {
+                    <span class="tab-badge">@ModerationQueue.Count</span>
+                }
+            </button>
+            <button class="tab-button @(ActiveTab == "users" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("users")'>
+                Пользователи
+                @if (Metrics.BlockedUsers > 0)
+                {
+                    <span class="tab-badge">@Metrics.BlockedUsers</span>
+                }
+            </button>
+            <button class="tab-button @(ActiveTab == "venues" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("venues")'>
+                Площадки
+                @if (VenueProposals.Count > 0)
+                {
+                    <span class="tab-badge">@VenueProposals.Count</span>
+                }
+            </button>
             <button class="tab-button @(ActiveTab == "directories" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("directories")'>Справочники</button>
             <button class="tab-button @(ActiveTab == "analytics" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("analytics")'>Отчеты</button>
             <button class="tab-button @(ActiveTab == "settings" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("settings")'>Настройки</button>
@@ -57,49 +75,57 @@ else
 
         @if (ActiveTab == "overview")
         {
-            <section class="dashboard-grid dashboard-grid-slim">
-                <article class="dashboard-card dashboard-card-soft">
-                    <h2>Ключевые метрики</h2>
-                    <ul class="clean-list">
-                        <li>Опубликовано и активно: @Metrics.PublishedEvents</li>
-                        <li>Черновики: @Metrics.DraftEvents</li>
-                        <li>Регистрации: @Metrics.TotalRegistrations</li>
-                        <li>Лист ожидания: @Metrics.WaitingListRegistrations</li>
-                        <li>Заблокированные пользователи: @Metrics.BlockedUsers</li>
-                        <li>Площадок в реестре: @Metrics.TotalVenues</li>
-                    </ul>
-                </article>
+            <section class="animate-tab">
+                <div class="dashboard-grid dashboard-grid-slim">
+                    <article class="dashboard-card">
+                        <h2>Ключевые метрики</h2>
+                        <ul class="clean-list" style="margin-top:12px">
+                            <li>Опубликовано и активно: <strong>@Metrics.PublishedEvents</strong></li>
+                            <li>Черновики: <strong>@Metrics.DraftEvents</strong></li>
+                            <li>Регистрации: <strong>@Metrics.TotalRegistrations</strong></li>
+                            <li>Лист ожидания: <strong>@Metrics.WaitingListRegistrations</strong></li>
+                            <li>Заблокированные: <strong>@Metrics.BlockedUsers</strong></li>
+                            <li>Площадок в реестре: <strong>@Metrics.TotalVenues</strong></li>
+                        </ul>
+                    </article>
 
-                <article class="dashboard-card dashboard-card-soft">
-                    <h2>Очередь модерации</h2>
-                    @if (ModerationQueue.Count == 0)
-                    {
-                        <p class="empty-state">Новых событий на модерации нет.</p>
-                    }
-                    else
-                    {
-                        <div class="list-stack">
-                            @foreach (var item in ModerationQueue.Take(5))
+                    <article class="dashboard-card">
+                        <div class="section-head">
+                            <h2>Очередь модерации</h2>
+                            @if (ModerationQueue.Count > 0)
                             {
-                                <article class="list-card">
-                                    <div>
-                                        <strong>@item.Title</strong>
-                                        <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.OrganizerName</p>
-                                    </div>
-                                    <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("moderation")'>Открыть</button>
-                                </article>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("moderation")'>Открыть все</button>
                             }
                         </div>
-                    }
-                </article>
+                        @if (ModerationQueue.Count == 0)
+                        {
+                            <p class="empty-state">Новых событий на модерации нет.</p>
+                        }
+                        else
+                        {
+                            <div class="list-stack">
+                                @foreach (var item in ModerationQueue.Take(5))
+                                {
+                                    <article class="list-card list-item">
+                                        <div>
+                                            <strong>@item.Title</strong>
+                                            <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.OrganizerName</p>
+                                        </div>
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("moderation")'>Открыть</button>
+                                    </article>
+                                }
+                            </div>
+                        }
+                    </article>
+                </div>
             </section>
         }
         else if (ActiveTab == "moderation")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Модерация событий</h2>
-                    <span class="meta">Одобрение, отклонение, работа с жалобами и пользовательским контентом</span>
+                    <span class="meta">Одобрение, отклонение, жалобы и пользовательский контент</span>
                 </div>
 
                 @if (ModerationQueue.Count == 0)
@@ -111,13 +137,16 @@ else
                     <div class="list-stack">
                         @foreach (var item in ModerationQueue)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div class="list-card-main">
                                     <div>
-                                        <strong>@item.Title</strong>
+                                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+                                            <span class="status-pill sp-pending">На модерации</span>
+                                            <strong>@item.Title</strong>
+                                        </div>
                                         <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.Time · @item.Place</p>
-                                        <p>@item.ShortDescription</p>
-                                        <p class="meta">Организатор: @item.OrganizerName (@item.OrganizerEmail)</p>
+                                        <p style="margin-top:6px">@item.ShortDescription</p>
+                                        <p class="meta" style="margin-top:4px">Организатор: @item.OrganizerName (@item.OrganizerEmail)</p>
                                     </div>
                                 </div>
                                 <div class="stack-form moderation-card">
@@ -135,7 +164,7 @@ else
                     </div>
                 }
 
-                <div class="dashboard-grid dashboard-grid-slim">
+                <div class="dashboard-grid dashboard-grid-slim" style="margin-top:20px">
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Жалобы</h3>
                         @if (Reports.Count == 0)
@@ -147,7 +176,7 @@ else
                             <div class="list-stack">
                                 @foreach (var report in Reports)
                                 {
-                                    <article class="list-card">
+                                    <article class="list-card list-item">
                                         <div>
                                             <strong>@report.TargetType #@report.TargetId</strong>
                                             <p>@report.Reason</p>
@@ -181,7 +210,7 @@ else
                             <div class="list-stack">
                                 @foreach (var comment in Comments.Take(12))
                                 {
-                                    <article class="list-card">
+                                    <article class="list-card list-item">
                                         <div>
                                             <strong>@comment.EventTitle</strong>
                                             <p>@comment.Text</p>
@@ -208,7 +237,7 @@ else
                             <div class="list-stack">
                                 @foreach (var review in Reviews.Take(12))
                                 {
-                                    <article class="list-card">
+                                    <article class="list-card list-item">
                                         <div>
                                             <strong>@review.EventTitle</strong>
                                             <p>@review.Text</p>
@@ -227,13 +256,13 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(ModerationMessage))
                 {
-                    <p class="form-message">@ModerationMessage</p>
+                    <p class="form-message" style="margin-top:12px">@ModerationMessage</p>
                 }
             </section>
         }
         else if (ActiveTab == "users")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Пользователи и права доступа</h2>
                     <span class="meta">Назначение ролей, блокировка и удаление</span>
@@ -253,11 +282,21 @@ else
                 <div class="list-stack">
                     @foreach (var user in Users)
                     {
-                        <article class="list-card">
+                        <article class="list-card list-item">
                             <div>
-                                <strong>@user.Name</strong>
+                                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px">
+                                    @if (user.IsBlocked)
+                                    {
+                                        <span class="status-pill sp-cancelled">Заблокирован</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="status-pill sp-published">Активен</span>
+                                    }
+                                    <strong>@user.Name</strong>
+                                </div>
                                 <p class="meta">@user.Email</p>
-                                <p class="meta">Роль: @RoleLabel(user.Role) · @(user.IsBlocked ? $"заблокирован: {user.BlockReason}" : "активен")</p>
+                                <p class="meta">Роль: @RoleLabel(user.Role)@(user.IsBlocked ? $" · причина: {user.BlockReason}" : string.Empty)</p>
                             </div>
                             <div class="stack-form moderation-card">
                                 <label>
@@ -288,135 +327,145 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(UserMessage))
                 {
-                    <p class="form-message">@UserMessage</p>
+                    <p class="form-message" style="margin-top:12px">@UserMessage</p>
                 }
             </section>
         }
         else if (ActiveTab == "venues")
         {
-            <section class="dashboard-grid dashboard-grid-slim">
-                <article class="dashboard-card">
-                    <div class="section-head">
-                        <h2>@(VenueForm.Id == 0 ? "Новая площадка" : "Редактирование площадки")</h2>
-                        @if (VenueForm.Id != 0)
-                        {
-                            <button class="btn btn-ghost btn-small" type="button" @onclick="ResetVenueForm">Новая запись</button>
-                        }
-                    </div>
-
-                    <EditForm Model="VenueForm" OnValidSubmit="SaveVenue" class="stack-form">
-                        <label>
-                            Название
-                            <InputText @bind-Value="VenueForm.Name" />
-                        </label>
-                        <label>
-                            Адрес
-                            <InputText @bind-Value="VenueForm.Address" />
-                        </label>
-                        <label>
-                            Район
-                            <InputText @bind-Value="VenueForm.District" />
-                        </label>
-                        <label>
-                            Описание
-                            <InputTextArea @bind-Value="VenueForm.Description" />
-                        </label>
-                        <label>
-                            Вместимость
-                            <InputNumber @bind-Value="VenueForm.Capacity" />
-                        </label>
-                        <label class="checkbox-row">
-                            <InputCheckbox @bind-Value="VenueForm.IsAccessible" />
-                            <span>Доступная среда</span>
-                        </label>
-                        <label class="checkbox-row">
-                            <InputCheckbox @bind-Value="VenueForm.IsPublic" />
-                            <span>Опубликована</span>
-                        </label>
-                        <label>
-                            Широта
-                            <InputNumber @bind-Value="VenueForm.Latitude" />
-                        </label>
-                        <label>
-                            Долгота
-                            <InputNumber @bind-Value="VenueForm.Longitude" />
-                        </label>
-                        <button class="btn" type="submit">Сохранить площадку</button>
-                    </EditForm>
-                </article>
-
-                <article class="dashboard-card">
-                    <h2>Реестр площадок</h2>
-                    <div class="list-stack">
-                        @foreach (var venue in Venues)
-                        {
-                            <article class="list-card">
-                                <div>
-                                    <strong>@venue.Name</strong>
-                                    <p class="meta">@venue.District · @venue.Address</p>
-                                    <p class="meta">@(venue.IsPublic ? "опубликована" : "скрыта") · вместимость @venue.Capacity</p>
-                                </div>
-                                <div class="stack-actions">
-                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => EditVenue(venue.Id)">Редактировать</button>
-                                    <button class="btn btn-ghost btn-small" type="button" @onclick="() => ToggleVenueVisibility(venue.Id)">@(venue.IsPublic ? "Скрыть" : "Опубликовать")</button>
-                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteVenue(venue.Id)">Удалить</button>
-                                </div>
-                            </article>
-                        }
-                    </div>
-
-                    <h3>Предложения организаторов</h3>
-                    @if (VenueProposals.Count == 0)
-                    {
-                        <p class="empty-state">Новых предложений по площадкам нет.</p>
-                    }
-                    else
-                    {
-                        <div class="list-stack">
-                            @foreach (var proposal in VenueProposals)
+            <section class="animate-tab">
+                <div class="dashboard-grid dashboard-grid-slim">
+                    <article class="dashboard-card">
+                        <div class="section-head">
+                            <h2>@(VenueForm.Id == 0 ? "Новая площадка" : "Редактирование площадки")</h2>
+                            @if (VenueForm.Id != 0)
                             {
-                                <article class="list-card">
+                                <button class="btn btn-ghost btn-small" type="button" @onclick="ResetVenueForm">Новая запись</button>
+                            }
+                        </div>
+
+                        <EditForm Model="VenueForm" OnValidSubmit="SaveVenue" class="stack-form">
+                            <label>
+                                Название
+                                <InputText @bind-Value="VenueForm.Name" />
+                            </label>
+                            <label>
+                                Адрес
+                                <InputText @bind-Value="VenueForm.Address" />
+                            </label>
+                            <label>
+                                Район
+                                <InputText @bind-Value="VenueForm.District" />
+                            </label>
+                            <label>
+                                Описание
+                                <InputTextArea @bind-Value="VenueForm.Description" />
+                            </label>
+                            <label>
+                                Вместимость
+                                <InputNumber @bind-Value="VenueForm.Capacity" />
+                            </label>
+                            <label class="checkbox-row">
+                                <InputCheckbox @bind-Value="VenueForm.IsAccessible" />
+                                <span>Доступная среда</span>
+                            </label>
+                            <label class="checkbox-row">
+                                <InputCheckbox @bind-Value="VenueForm.IsPublic" />
+                                <span>Опубликована</span>
+                            </label>
+                            <label>
+                                Широта
+                                <InputNumber @bind-Value="VenueForm.Latitude" />
+                            </label>
+                            <label>
+                                Долгота
+                                <InputNumber @bind-Value="VenueForm.Longitude" />
+                            </label>
+                            <button class="btn" type="submit">Сохранить площадку</button>
+                        </EditForm>
+                    </article>
+
+                    <article class="dashboard-card">
+                        <h2>Реестр площадок</h2>
+                        <div class="list-stack" style="margin-top:12px">
+                            @foreach (var venue in Venues)
+                            {
+                                <article class="list-card list-item">
                                     <div>
-                                        <strong>@proposal.Name</strong>
-                                        <p class="meta">@proposal.Address · @proposal.District</p>
-                                        <p class="meta">@proposal.ProposedByEmail · @VenueProposalStatusLabel(proposal.Status)</p>
-                                    </div>
-                                    <div class="stack-form moderation-card">
-                                        <label>
-                                            Заметка
-                                            <textarea value="@GetProposalNote(proposal.Id)" @onchange="e => SetProposalNote(proposal.Id, e.Value?.ToString())"></textarea>
-                                        </label>
-                                        <div class="inline-actions">
-                                            <button class="btn btn-ghost btn-small" type="button" @onclick="() => ApproveProposal(proposal.Id)">Одобрить</button>
-                                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => RejectProposal(proposal.Id)">Отклонить</button>
-                                            <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteProposal(proposal.Id)">Удалить</button>
+                                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                                            @if (venue.IsPublic)
+                                            {
+                                                <span class="status-pill sp-published">Опубликована</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="status-pill sp-draft">Скрыта</span>
+                                            }
+                                            <strong>@venue.Name</strong>
                                         </div>
+                                        <p class="meta">@venue.District · @venue.Address · вместимость @venue.Capacity</p>
+                                    </div>
+                                    <div class="stack-actions">
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => EditVenue(venue.Id)">Редактировать</button>
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => ToggleVenueVisibility(venue.Id)">@(venue.IsPublic ? "Скрыть" : "Опубликовать")</button>
+                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteVenue(venue.Id)">Удалить</button>
                                     </div>
                                 </article>
                             }
                         </div>
-                    }
-                </article>
-            </section>
 
-            @if (!string.IsNullOrWhiteSpace(VenueMessage))
-            {
-                <p class="form-message">@VenueMessage</p>
-            }
+                        @if (VenueProposals.Count > 0)
+                        {
+                            <h3 style="margin-top:20px;margin-bottom:12px">Предложения организаторов</h3>
+                            <div class="list-stack">
+                                @foreach (var proposal in VenueProposals)
+                                {
+                                    <article class="list-card list-item">
+                                        <div>
+                                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                                                <span class="status-pill sp-pending">Ожидает</span>
+                                                <strong>@proposal.Name</strong>
+                                            </div>
+                                            <p class="meta">@proposal.Address · @proposal.District</p>
+                                            <p class="meta">@proposal.ProposedByEmail</p>
+                                        </div>
+                                        <div class="stack-form moderation-card">
+                                            <label>
+                                                Заметка
+                                                <textarea value="@GetProposalNote(proposal.Id)" @onchange="e => SetProposalNote(proposal.Id, e.Value?.ToString())"></textarea>
+                                            </label>
+                                            <div class="inline-actions">
+                                                <button class="btn btn-ghost btn-small" type="button" @onclick="() => ApproveProposal(proposal.Id)">Одобрить</button>
+                                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => RejectProposal(proposal.Id)">Отклонить</button>
+                                                <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteProposal(proposal.Id)">Удалить</button>
+                                            </div>
+                                        </div>
+                                    </article>
+                                }
+                            </div>
+                        }
+                    </article>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(VenueMessage))
+                {
+                    <p class="form-message" style="margin-top:12px">@VenueMessage</p>
+                }
+            </section>
         }
         else if (ActiveTab == "directories")
         {
-            <section class="dashboard-grid dashboard-grid-three">
+            <section class="dashboard-grid dashboard-grid-three animate-tab">
                 <article class="dashboard-card">
                     <h2>Категории</h2>
-                    <div class="inline-actions">
+                    <div class="inline-actions" style="margin:12px 0">
                         <InputText @bind-Value="NewCategory" />
                         <button class="btn btn-ghost" type="button" @onclick="AddCategory">Добавить</button>
                     </div>
                     <div class="list-stack">
                         @foreach (var category in Categories)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div class="stack-form moderation-card">
                                     <label>
                                         Название
@@ -434,14 +483,14 @@ else
 
                 <article class="dashboard-card">
                     <h2>Теги</h2>
-                    <div class="inline-actions">
+                    <div class="inline-actions" style="margin:12px 0">
                         <InputText @bind-Value="NewTag" />
                         <button class="btn btn-ghost" type="button" @onclick="AddTag">Добавить</button>
                     </div>
                     <div class="list-stack">
                         @foreach (var tag in Tags)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div class="stack-form moderation-card">
                                     <label>
                                         Название
@@ -459,14 +508,14 @@ else
 
                 <article class="dashboard-card">
                     <h2>Районы</h2>
-                    <div class="inline-actions">
+                    <div class="inline-actions" style="margin:12px 0">
                         <InputText @bind-Value="NewDistrict" />
                         <button class="btn btn-ghost" type="button" @onclick="AddDistrict">Добавить</button>
                     </div>
                     <div class="list-stack">
                         @foreach (var district in Districts)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div class="stack-form moderation-card">
                                     <label>
                                         Название
@@ -481,19 +530,19 @@ else
                         }
                     </div>
                 </article>
-            </section>
 
-            @if (!string.IsNullOrWhiteSpace(DirectoryMessage))
-            {
-                <p class="form-message">@DirectoryMessage</p>
-            }
+                @if (!string.IsNullOrWhiteSpace(DirectoryMessage))
+                {
+                    <p class="form-message" style="grid-column:1/-1;margin-top:4px">@DirectoryMessage</p>
+                }
+            </section>
         }
         else if (ActiveTab == "analytics")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Аналитические отчеты</h2>
-                    <span class="meta">Периодические отчеты, статистика и экспорт в MS Office-совместимые форматы</span>
+                    <span class="meta">Статистика и экспорт в MS Office-совместимые форматы</span>
                 </div>
 
                 <div class="toolbar-row">
@@ -523,7 +572,7 @@ else
                     @if (!string.IsNullOrWhiteSpace(AnalyticsCsvContent))
                     {
                         <a class="btn btn-ghost" href="@AnalyticsCsvHref" download="analytics.csv">CSV</a>
-                        <a class="btn btn-ghost" href="@AnalyticsSpreadsheetHref" download="analytics.xls">XLS</a>
+                        <a class="btn btn-ghost" href="@AnalyticsSpreadsheetHref" download="analytics-excel.xml">Excel XML</a>
                     }
                 </div>
 
@@ -555,7 +604,7 @@ else
                     </article>
 
                     <article class="dashboard-card dashboard-card-soft">
-                        <h3>Результативность контрагентов</h3>
+                        <h3>Результативность организаторов</h3>
                         <table class="data-table">
                             <thead><tr><th>Организатор</th><th>Создано</th><th>Одобрено</th><th>Успешно</th></tr></thead>
                             <tbody>
@@ -597,7 +646,7 @@ else
         }
         else if (ActiveTab == "settings")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Параметры системы</h2>
                     <span class="meta">Тонкая настройка лимитов и системных шаблонов</span>
@@ -637,13 +686,13 @@ else
 
                 @if (!string.IsNullOrWhiteSpace(SettingsMessage))
                 {
-                    <p class="form-message">@SettingsMessage</p>
+                    <p class="form-message" style="margin-top:12px">@SettingsMessage</p>
                 }
             </section>
         }
         else if (ActiveTab == "audit")
         {
-            <section class="dashboard-card">
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Мониторинг активности</h2>
                     <span class="meta">Последние действия пользователей и администраторов</span>

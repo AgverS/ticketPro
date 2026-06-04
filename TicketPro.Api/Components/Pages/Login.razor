@@ -3,32 +3,56 @@
 @inject PortalSessionService Session
 @inject NavigationManager Nav
 
-<PageTitle>Вход</PageTitle>
+<PageTitle>Вход — TicketPro</PageTitle>
 
 <section class="auth-page">
     <div class="container auth-shell">
         <div class="auth-intro">
             <p class="eyebrow">Авторизация</p>
-            <h1>Вход в систему</h1>
-            <p class="lead">После входа вы попадете в кабинет своей роли.</p>
-            <p class="meta">Демо: `user@citypulse.local / user123`, `organizer@citypulse.local / organizer123`, `admin@citypulse.local / admin123`</p>
+            <h1>Добро пожаловать</h1>
+            <p class="lead">Войдите, чтобы попасть в личный кабинет и управлять своими мероприятиями.</p>
+
+            <div style="margin-top: 28px; display: grid; gap: 10px;">
+                <p style="font-size:.84rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em;">Демо-аккаунты</p>
+                <div class="home-stat" style="padding:12px 14px;">
+                    <span class="home-stat-label">Участник</span>
+                    <code style="font-size:.84rem;">user@citypulse.local / user123</code>
+                </div>
+                <div class="home-stat" style="padding:12px 14px;">
+                    <span class="home-stat-label">Организатор</span>
+                    <code style="font-size:.84rem;">organizer@citypulse.local / organizer123</code>
+                </div>
+                <div class="home-stat" style="padding:12px 14px;">
+                    <span class="home-stat-label">Администратор</span>
+                    <code style="font-size:.84rem;">admin@citypulse.local / admin123</code>
+                </div>
+            </div>
         </div>
 
         <EditForm Model="Form" OnValidSubmit="Submit" class="auth-card">
             <DataAnnotationsValidator />
+            <h2 style="margin-bottom:4px;">Вход в систему</h2>
+            <p class="meta" style="margin-bottom:8px;">Введите email и пароль от вашего аккаунта</p>
+
             <label>
                 Email
-                <InputText @bind-Value="Form.Email" />
+                <InputText @bind-Value="Form.Email" placeholder="you@example.com" />
                 <ValidationMessage For="() => Form.Email" />
             </label>
             <label>
                 Пароль
-                <InputText @bind-Value="Form.Password" type="password" />
+                <InputText @bind-Value="Form.Password" type="password" placeholder="••••••••" />
                 <ValidationMessage For="() => Form.Password" />
             </label>
-            <button class="btn" type="submit">Войти</button>
-            <p class="form-message">@Message</p>
-            <a class="auth-link" href="/register">Нет аккаунта? Зарегистрироваться</a>
+
+            <button class="btn btn-primary" type="submit" style="width:100%; justify-content:center;">Войти</button>
+
+            @if (!string.IsNullOrWhiteSpace(Message))
+            {
+                <p class="form-message">@Message</p>
+            }
+
+            <a class="auth-link" href="/register">Нет аккаунта? Зарегистрироваться →</a>
         </EditForm>
     </div>
 </section>
@@ -41,11 +65,7 @@
     {
         var result = EventsService.Login(Form);
         Message = result.Message;
-        if (!result.Success || result.User is null)
-        {
-            return;
-        }
-
+        if (!result.Success || result.User is null) return;
         Session.SignIn(result.User);
         Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
     }
