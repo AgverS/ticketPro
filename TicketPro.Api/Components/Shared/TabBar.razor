@@ -1,0 +1,24 @@
+<nav class="dashboard-tabs" role="tablist">
+    @foreach (var tab in Tabs)
+    {
+        <button class="tab-button @(ActiveTab == tab.Key ? "active" : string.Empty)"
+                type="button"
+                role="tab"
+                aria-selected="@(ActiveTab == tab.Key)"
+                @onclick="() => OnTabChanged.InvokeAsync(tab.Key)">
+            @tab.Label
+            @if (tab.Badge > 0)
+            {
+                <span class="tab-badge">@tab.Badge</span>
+            }
+        </button>
+    }
+</nav>
+
+@code {
+    public sealed record TabDef(string Key, string Label, int Badge = 0);
+
+    [Parameter, EditorRequired] public IReadOnlyList<TabDef> Tabs { get; set; } = [];
+    [Parameter, EditorRequired] public string ActiveTab { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public EventCallback<string> OnTabChanged { get; set; }
+}

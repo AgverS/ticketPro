@@ -121,4 +121,4 @@
 /Users/annasychova/GitHub/ticketPro/TicketPro.Api/bin/Debug/net9.0/TicketPro.Api.staticwebassets.runtime.json
 /Users/annasychova/GitHub/ticketPro/TicketPro.Api/obj/Debug/net9.0/TicketPro.Api.sourcelink.json
 /Users/annasychova/GitHub/ticketPro/TicketPro.Api/obj/Debug/net9.0/compressed/850g9tpy7s-pvqfyfhznn.gz
-/Users/annasychova/GitHub/ticketPro/TicketPro.Api/obj/Debug/net9.0/compressed/pid526qgnl-dkg9smvcmg.gz
+/Users/annasychova/GitHub/ticketPro/TicketPro.Api/obj/Debug/net9.0/compressed/pid526qgnl-md722cip0d.gz

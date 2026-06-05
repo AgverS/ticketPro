@@ -19,168 +19,204 @@ else
     <section class="container dashboard-page">
         <header class="dashboard-header">
             <div>
-                <p class="eyebrow">Личный кабинет участника</p>
+                <p class="eyebrow">Личный кабинет</p>
                 <h1>@Session.CurrentName</h1>
-                <p class="lead">Регистрации, уведомления, интересы и история посещений собраны в одной рабочей зоне.</p>
+                <p class="lead">Ваши регистрации, уведомления и избранные события.</p>
             </div>
             <div class="dashboard-head-actions">
-                <a class="btn" href="/events">Открыть каталог</a>
+                <a class="btn" href="/events">Найти события</a>
             </div>
         </header>
 
         <div class="stats-grid">
-            <article class="metric-card">
-                <span>Активные регистрации</span>
-                <strong>@ActiveRegistrationsCount</strong>
-            </article>
-            <article class="metric-card">
-                <span>Непрочитанные уведомления</span>
-                <strong>@UnreadNotificationsCount</strong>
-            </article>
-            <article class="metric-card">
-                <span>Подписки по интересам</span>
-                <strong>@Subscriptions.Count</strong>
-            </article>
-            <article class="metric-card">
-                <span>Посещено событий</span>
-                <strong>@VisitedEvents.Count</strong>
-            </article>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("registrations")'>
+                <article class="metric-card mc-accent">
+                    <span>Активные регистрации</span>
+                    <strong>@ActiveRegistrationsCount</strong>
+                </article>
+            </button>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("notifications")'>
+                <article class="metric-card mc-amber">
+                    <span>Непрочитанные уведомления</span>
+                    <strong>@UnreadNotificationsCount</strong>
+                </article>
+            </button>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("favorites")'>
+                <article class="metric-card mc-green">
+                    <span>В избранном</span>
+                    <strong>@FavoriteEvents.Count</strong>
+                </article>
+            </button>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("favorites")'>
+                <article class="metric-card">
+                    <span>Посещено событий</span>
+                    <strong>@VisitedEvents.Count</strong>
+                </article>
+            </button>
         </div>
 
-        <div class="dashboard-grid dashboard-grid-user">
-            <section class="dashboard-card">
+        <TabBar Tabs="UserTabs" ActiveTab="ActiveTab" OnTabChanged="SetTab" />
+
+        @if (ActiveTab == "overview")
+        {
+            <section class="animate-tab">
+                @{ var (hasAction, nMsg, nSub, nBtn, nTab, nHref) = GetNextStep(); }
+                @if (hasAction)
+                {
+                    <div class="next-step-card">
+                        <div>
+                            <h3>@nMsg</h3>
+                            <p>@nSub</p>
+                        </div>
+                        @if (!string.IsNullOrEmpty(nTab))
+                        { <button class="btn" type="button" @onclick="() => SetTab(nTab)">@nBtn</button> }
+                        else
+                        { <a class="btn" href="@nHref">@nBtn</a> }
+                    </div>
+                }
+                else
+                {
+                    <div class="next-step-card next-step-calm">
+                        <div>
+                            <h3>Всё прочитано и подтверждено</h3>
+                            <p>Нет новых уведомлений и незавершённых заявок.</p>
+                        </div>
+                        <a class="btn" href="/events">Найти события →</a>
+                    </div>
+                }
+
+                <div class="action-grid" style="margin-bottom:20px">
+                    <button class="action-card" type="button" @onclick='() => SetTab("registrations")'>
+                        <span class="action-card-label">Заявки</span>
+                        <h3>Мои регистрации</h3>
+                        <p>Посмотреть и отменить участие в событиях</p>
+                    </button>
+                    <button class="action-card" type="button" @onclick='() => SetTab("notifications")'>
+                        <span class="action-card-label">Уведомления</span>
+                        <h3>Входящие сообщения</h3>
+                        <p>Оповещения от организаторов и системы</p>
+                    </button>
+                    <button class="action-card" type="button" @onclick='() => SetTab("settings")'>
+                        <span class="action-card-label">Настройки</span>
+                        <h3>Подписки и каналы</h3>
+                        <p>Категории интересов и способы получения уведомлений</p>
+                    </button>
+                </div>
+
+                @if (Registrations.Count > 0)
+                {
+                    <div class="overview-split">
+                        <div class="dashboard-card">
+                            <div class="section-head">
+                                <h3>Ближайшие регистрации</h3>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("registrations")'>Все →</button>
+                            </div>
+                            <div class="list-stack">
+                                @foreach (var reg in Registrations.Take(4))
+                                {
+                                    <article class="list-card list-item">
+                                        <div>
+                                            <strong>@reg.EventTitle</strong>
+                                            <p class="meta">Статус: <span class="status-badge">@RegistrationStatusLabel(reg.Status)</span></p>
+                                        </div>
+                                        <a class="btn btn-ghost btn-small" href="/events/@reg.EventId">Открыть</a>
+                                    </article>
+                                }
+                            </div>
+                        </div>
+                        <div class="dashboard-card">
+                            <div class="section-head">
+                                <h3>Избранные события</h3>
+                                <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("favorites")'>Все →</button>
+                            </div>
+                            @if (FavoriteEvents.Count == 0)
+                            { <p class="empty-state">Добавляйте события в избранное из карточки мероприятия.</p> }
+                            else
+                            {
+                                <div class="list-stack">
+                                    @foreach (var ev in FavoriteEvents.Take(4))
+                                    {
+                                        <article class="list-card list-item">
+                                            <div>
+                                                <strong>@ev.Title</strong>
+                                                <p class="meta">@ev.Date.ToString("dd.MM.yyyy") · @ev.Place</p>
+                                            </div>
+                                            <a class="btn btn-ghost btn-small" href="/events/@ev.Id">Карточка</a>
+                                        </article>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+        }
+        else if (ActiveTab == "registrations")
+        {
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Мои регистрации</h2>
                     <span class="meta">@Registrations.Count заявок</span>
                 </div>
-
                 @if (Registrations.Count == 0)
-                {
-                    <p class="empty-state">Вы еще не зарегистрированы ни на одно событие.</p>
-                }
+                { <p class="empty-state">Вы ещё не зарегистрированы ни на одно событие. <a class="btn btn-ghost btn-small" href="/events">Найти событие</a></p> }
                 else
                 {
                     <div class="list-stack">
-                        @foreach (var registration in Registrations)
+                        @foreach (var reg in Registrations)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div>
-                                    <strong>@registration.EventTitle</strong>
-                                    <p class="meta">@registration.Name · @registration.Email</p>
-                                    <p class="meta">Статус: <span class="status-badge">@RegistrationStatusLabel(registration.Status)</span> · @registration.GroupSize чел.</p>
+                                    <strong>@reg.EventTitle</strong>
+                                    <p class="meta">@reg.Name · @reg.Email</p>
+                                    <p class="meta">Статус: <span class="status-badge">@RegistrationStatusLabel(reg.Status)</span> · @reg.GroupSize чел.</p>
                                 </div>
                                 <div class="stack-actions">
-                                    <a class="btn btn-ghost btn-small" href="/events/@registration.EventId">Открыть событие</a>
-                                    @if (registration.Status is not RegistrationStatus.Cancelled and not RegistrationStatus.Attended)
-                                    {
-                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => CancelRegistration(registration.Id)">Отменить</button>
-                                    }
+                                    <a class="btn btn-ghost btn-small" href="/events/@reg.EventId">Открыть событие</a>
+                                    @if (reg.Status is not RegistrationStatus.Cancelled and not RegistrationStatus.Attended)
+                                    { <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => CancelRegistration(reg.Id)">Отменить</button> }
                                 </div>
                             </article>
                         }
                     </div>
                 }
-
-                @if (!string.IsNullOrWhiteSpace(RegistrationMessage))
-                {
-                    <p class="form-message">@RegistrationMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(RegistrationMessage)) { <p class="form-message" style="margin-top:12px">@RegistrationMessage</p> }
             </section>
-
-            <section class="dashboard-card">
+        }
+        else if (ActiveTab == "notifications")
+        {
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Уведомления</h2>
                     <span class="meta">@Notifications.Count сообщений</span>
                 </div>
-
                 @if (Notifications.Count == 0)
-                {
-                    <p class="empty-state">Новых уведомлений нет.</p>
-                }
+                { <p class="empty-state">Новых уведомлений нет.</p> }
                 else
                 {
                     <div class="list-stack">
-                        @foreach (var notification in Notifications)
+                        @foreach (var n in Notifications)
                         {
-                            <article class="list-card @(notification.IsRead ? string.Empty : "list-card-highlight")">
+                            <article class="list-card list-item @(n.IsRead ? string.Empty : "list-card-highlight")">
                                 <div>
-                                    <strong>@notification.Title</strong>
-                                    <p>@notification.Message</p>
-                                    <p class="meta">@notification.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p>
+                                    <strong>@n.Title</strong>
+                                    <p>@n.Message</p>
+                                    <p class="meta">@n.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p>
                                 </div>
                                 <div class="stack-actions">
-                                    @if (!notification.IsRead)
-                                    {
-                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => MarkRead(notification.Id)">Прочитано</button>
-                                    }
-                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteNotification(notification.Id)">Удалить</button>
+                                    @if (!n.IsRead) { <button class="btn btn-ghost btn-small" type="button" @onclick="() => MarkRead(n.Id)">Прочитано</button> }
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteNotification(n.Id)">Удалить</button>
                                 </div>
                             </article>
                         }
                     </div>
                 }
-
-                @if (!string.IsNullOrWhiteSpace(NotificationMessage))
-                {
-                    <p class="form-message">@NotificationMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(NotificationMessage)) { <p class="form-message" style="margin-top:12px">@NotificationMessage</p> }
             </section>
-
-            <section class="dashboard-card">
-                <div class="section-head">
-                    <h2>Подписки по интересам</h2>
-                    <span class="meta">Уведомления по категориям</span>
-                </div>
-
-                <div class="chip-row">
-                    @foreach (var category in Categories)
-                    {
-                        <button class="chip-toggle @(IsSubscribed(category) ? "chip-toggle-active" : string.Empty)"
-                                type="button"
-                                @onclick="() => ToggleSubscription(category)">
-                            @category
-                        </button>
-                    }
-                </div>
-
-                <div class="settings-card">
-                    <h3>Каналы уведомлений</h3>
-                    <EditForm Model="NotificationSettings" OnValidSubmit="SaveNotificationSettings" class="stack-form">
-                        <label class="checkbox-row">
-                            <InputCheckbox @bind-Value="NotificationSettings.InAppEnabled" />
-                            <span>Внутри приложения</span>
-                        </label>
-                        <label class="checkbox-row">
-                            <InputCheckbox @bind-Value="NotificationSettings.EmailEnabled" />
-                            <span>Email</span>
-                        </label>
-                        <label class="checkbox-row">
-                            <InputCheckbox @bind-Value="NotificationSettings.PushEnabled" />
-                            <span>Push</span>
-                        </label>
-                        <label class="checkbox-row">
-                            <InputCheckbox @bind-Value="NotificationSettings.TelegramEnabled" />
-                            <span>Telegram</span>
-                        </label>
-                        <label>
-                            Telegram handle
-                            <InputText @bind-Value="NotificationSettings.TelegramHandle" />
-                        </label>
-                        <label>
-                            Напомнить за часов до события
-                            <InputNumber @bind-Value="NotificationSettings.ReminderHoursBefore" />
-                        </label>
-                        <button class="btn" type="submit">Сохранить</button>
-                    </EditForm>
-                </div>
-
-                @if (!string.IsNullOrWhiteSpace(SettingsMessage))
-                {
-                    <p class="form-message">@SettingsMessage</p>
-                }
-            </section>
-
-            <section class="dashboard-card">
+        }
+        else if (ActiveTab == "favorites")
+        {
+            <section class="dashboard-card animate-tab">
                 <div class="section-head">
                     <h2>Избранное и история</h2>
                     <span class="meta">@FavoriteEvents.Count в избранном</span>
@@ -188,54 +224,87 @@ else
 
                 <h3>Избранные события</h3>
                 @if (FavoriteEvents.Count == 0)
-                {
-                    <p class="empty-state">Добавляйте события в избранное из карточки мероприятия.</p>
-                }
+                { <p class="empty-state">Добавляйте события в избранное из карточки мероприятия.</p> }
                 else
                 {
-                    <div class="list-stack">
-                        @foreach (var item in FavoriteEvents)
+                    <div class="list-stack" style="margin-top:12px">
+                        @foreach (var ev in FavoriteEvents)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div>
-                                    <strong>@item.Title</strong>
-                                    <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.Time · @item.Place</p>
+                                    <strong>@ev.Title</strong>
+                                    <p class="meta">@ev.Date.ToString("dd.MM.yyyy") · @ev.Time · @ev.Place</p>
                                 </div>
                                 <div class="stack-actions">
-                                    <a class="btn btn-ghost btn-small" href="/events/@item.Id">Карточка</a>
-                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => ToggleFavorite(item.Id)">Убрать</button>
+                                    <a class="btn btn-ghost btn-small" href="/events/@ev.Id">Карточка</a>
+                                    <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => ToggleFavorite(ev.Id)">Убрать</button>
                                 </div>
                             </article>
                         }
                     </div>
                 }
 
-                <h3>История посещений</h3>
+                <h3 style="margin-top:24px">История посещений</h3>
                 @if (VisitedEvents.Count == 0)
-                {
-                    <p class="empty-state">История появится после завершенных посещений.</p>
-                }
+                { <p class="empty-state">История появится после подтверждённых посещений.</p> }
                 else
                 {
-                    <div class="list-stack">
-                        @foreach (var item in VisitedEvents)
+                    <div class="list-stack" style="margin-top:12px">
+                        @foreach (var ev in VisitedEvents)
                         {
-                            <article class="list-card">
+                            <article class="list-card list-item">
                                 <div>
-                                    <strong>@item.Title</strong>
-                                    <p class="meta">@item.Date.ToString("dd.MM.yyyy") · @item.Place</p>
+                                    <strong>@ev.Title</strong>
+                                    <p class="meta">@ev.Date.ToString("dd.MM.yyyy") · @ev.Place</p>
                                 </div>
-                                <a class="btn btn-ghost btn-small" href="/events/@item.Id">Повторить просмотр</a>
+                                <a class="btn btn-ghost btn-small" href="/events/@ev.Id">Открыть</a>
                             </article>
                         }
                     </div>
                 }
             </section>
-        </div>
+        }
+        else if (ActiveTab == "settings")
+        {
+            <section class="dashboard-card animate-tab">
+                <div class="section-head">
+                    <h2>Подписки и уведомления</h2>
+                    <span class="meta">Категории интересов и каналы получения сообщений</span>
+                </div>
+
+                <h3>Интересующие категории</h3>
+                <p class="meta" style="margin-bottom:12px">Получайте уведомления о новых событиях в выбранных категориях.</p>
+                <div class="chip-row">
+                    @foreach (var cat in Categories)
+                    {
+                        <button class="chip-toggle @(IsSubscribed(cat) ? "chip-toggle-active" : string.Empty)"
+                                type="button" @onclick="() => ToggleSubscription(cat)">@cat</button>
+                    }
+                </div>
+
+                <div class="settings-card">
+                    <h3>Каналы уведомлений</h3>
+                    <EditForm Model="NotificationSettings" OnValidSubmit="SaveNotificationSettings" class="stack-form">
+                        <label class="checkbox-row"><InputCheckbox @bind-Value="NotificationSettings.InAppEnabled" /><span>Внутри приложения</span></label>
+                        <label class="checkbox-row"><InputCheckbox @bind-Value="NotificationSettings.EmailEnabled" /><span>Email</span></label>
+                        <label class="checkbox-row"><InputCheckbox @bind-Value="NotificationSettings.PushEnabled" /><span>Push</span></label>
+                        <label class="checkbox-row"><InputCheckbox @bind-Value="NotificationSettings.TelegramEnabled" /><span>Telegram</span></label>
+                        <label>Telegram handle<InputText @bind-Value="NotificationSettings.TelegramHandle" /></label>
+                        <label>Напомнить за часов до события<InputNumber @bind-Value="NotificationSettings.ReminderHoursBefore" /></label>
+                        <button class="btn" type="submit">Сохранить</button>
+                    </EditForm>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(SettingsMessage)) { <p class="form-message" style="margin-top:12px">@SettingsMessage</p> }
+            </section>
+        }
     </section>
 }
 
 @code {
+    private const string DefaultTab = "overview";
+    private string ActiveTab { get; set; } = DefaultTab;
+
     private IReadOnlyList<ParticipantRegistration> Registrations { get; set; } = [];
     private IReadOnlyList<UserNotification> Notifications { get; set; } = [];
     private IReadOnlyList<CityEvent> VisitedEvents { get; set; } = [];
@@ -254,21 +323,32 @@ else
 
     private int UnreadNotificationsCount => Notifications.Count(x => !x.IsRead);
 
+    private IReadOnlyList<TabBar.TabDef> UserTabs => [
+        new("overview",       "Обзор"),
+        new("registrations",  "Регистрации",   ActiveRegistrationsCount),
+        new("notifications",  "Уведомления",   UnreadNotificationsCount),
+        new("favorites",      "Избранное"),
+        new("settings",       "Настройки"),
+    ];
+
     protected override void OnInitialized()
     {
-        if (!Session.IsAuthenticated)
-        {
-            Nav.NavigateTo("/login", forceLoad: false);
-            return;
-        }
-
-        if (Session.CurrentRole != AppRole.User)
-        {
-            Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
-            return;
-        }
-
+        if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", forceLoad: false); return; }
+        if (Session.CurrentRole != AppRole.User) { Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false); return; }
+        ActiveTab = GetTabFromUrl(DefaultTab);
         LoadData();
+    }
+
+    private string GetTabFromUrl(string fallback)
+    {
+        var uri = new Uri(Nav.Uri);
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length == 2 && parts[0] == "tab")
+                return Uri.UnescapeDataString(parts[1]);
+        }
+        return fallback;
     }
 
     private void LoadData()
@@ -282,55 +362,53 @@ else
         NotificationSettings = EventsService.GetNotificationSettings(Session.CurrentEmail);
     }
 
-    private void CancelRegistration(int registrationId)
+    private void SetTab(string tab)
     {
-        var result = EventsService.CancelMyRegistration(registrationId, Session.CurrentEmail);
-        RegistrationMessage = result.Message;
+        ActiveTab = tab;
+        Nav.NavigateTo($"/cabinet/user?tab={Uri.EscapeDataString(tab)}", replace: true);
+    }
+
+    private (bool HasAction, string Msg, string Sub, string Btn, string Tab, string Href) GetNextStep()
+    {
+        if (UnreadNotificationsCount > 0)
+            return (true, $"{UnreadNotificationsCount} непрочитанных уведомлений",
+                    "Посмотрите сообщения от организаторов и системы",
+                    "Открыть →", "notifications", string.Empty);
+
+        var upcoming = Registrations.FirstOrDefault(x =>
+            x.Status is RegistrationStatus.Confirmed or RegistrationStatus.Created);
+        if (upcoming is not null)
+            return (true, $"Вы записаны: {upcoming.EventTitle}",
+                    "Статус вашей заявки: " + RegistrationStatusLabel(upcoming.Status),
+                    "Карточка события →", string.Empty, $"/events/{upcoming.EventId}");
+
+        return (false, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+    }
+
+    private void CancelRegistration(int id)
+    {
+        RegistrationMessage = EventsService.CancelMyRegistration(id, Session.CurrentEmail).Message;
         LoadData();
     }
 
-    private void MarkRead(int notificationId)
-    {
-        EventsService.MarkNotificationRead(notificationId, Session.CurrentEmail);
-        LoadData();
-    }
-
-    private void DeleteNotification(int notificationId)
-    {
-        var result = EventsService.DeleteNotification(notificationId, Session.CurrentEmail);
-        NotificationMessage = result.Message;
-        LoadData();
-    }
-
-    private void ToggleSubscription(string category)
-    {
-        EventsService.ToggleCategorySubscription(Session.CurrentEmail, category);
-        LoadData();
-    }
-
-    private void ToggleFavorite(int eventId)
-    {
-        EventsService.ToggleFavorite(Session.CurrentEmail, eventId);
-        LoadData();
-    }
+    private void MarkRead(int id) { EventsService.MarkNotificationRead(id, Session.CurrentEmail); LoadData(); }
+    private void DeleteNotification(int id) { NotificationMessage = EventsService.DeleteNotification(id, Session.CurrentEmail).Message; LoadData(); }
+    private void ToggleSubscription(string cat) { EventsService.ToggleCategorySubscription(Session.CurrentEmail, cat); LoadData(); }
+    private void ToggleFavorite(int id) { EventsService.ToggleFavorite(Session.CurrentEmail, id); LoadData(); }
 
     private void SaveNotificationSettings()
     {
-        var result = EventsService.SaveNotificationSettings(Session.CurrentEmail, NotificationSettings);
-        SettingsMessage = result.Message;
+        SettingsMessage = EventsService.SaveNotificationSettings(Session.CurrentEmail, NotificationSettings).Message;
         LoadData();
     }
 
-    private bool IsSubscribed(string category) => Subscriptions.Contains(category, StringComparer.OrdinalIgnoreCase);
+    private bool IsSubscribed(string cat) => Subscriptions.Contains(cat, StringComparer.OrdinalIgnoreCase);
 
-    private static string RegistrationStatusLabel(RegistrationStatus status) => status switch
+    private static string RegistrationStatusLabel(RegistrationStatus s) => s switch
     {
-        RegistrationStatus.Created => "На подтверждении",
-        RegistrationStatus.Confirmed => "Подтверждено",
-        RegistrationStatus.WaitingList => "Лист ожидания",
-        RegistrationStatus.Attended => "Посещение подтверждено",
-        RegistrationStatus.Rejected => "Отклонено",
-        RegistrationStatus.Cancelled => "Отменено",
-        _ => status.ToString()
+        RegistrationStatus.Created => "На подтверждении", RegistrationStatus.Confirmed => "Подтверждено",
+        RegistrationStatus.WaitingList => "Лист ожидания", RegistrationStatus.Attended => "Посещение подтверждено",
+        RegistrationStatus.Rejected => "Отклонено", RegistrationStatus.Cancelled => "Отменено",
+        _ => s.ToString()
     };
 }

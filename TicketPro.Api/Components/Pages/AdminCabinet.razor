@@ -26,81 +26,86 @@ else
         </header>
 
         <div class="stats-grid">
-            <article class="metric-card mc-accent">
-                <span>Всего событий</span>
-                <strong>@Metrics.TotalEvents</strong>
-            </article>
-            <article class="metric-card mc-amber">
-                <span>На модерации</span>
-                <strong>@Metrics.PendingModerationEvents</strong>
-            </article>
-            <article class="metric-card mc-green">
-                <span>Пользователи</span>
-                <strong>@Metrics.TotalUsers</strong>
-            </article>
-            <article class="metric-card mc-red">
-                <span>Открытые жалобы</span>
-                <strong>@Metrics.OpenReports</strong>
-            </article>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("moderation")'>
+                <article class="metric-card mc-amber">
+                    <span>На модерации</span>
+                    <strong>@Metrics.PendingModerationEvents</strong>
+                </article>
+            </button>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("moderation")'>
+                <article class="metric-card mc-red">
+                    <span>Открытые жалобы</span>
+                    <strong>@Metrics.OpenReports</strong>
+                </article>
+            </button>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("users")'>
+                <article class="metric-card mc-accent">
+                    <span>Пользователи</span>
+                    <strong>@Metrics.TotalUsers</strong>
+                </article>
+            </button>
+            <button class="metric-card-btn" type="button" @onclick='() => SetTab("analytics")'>
+                <article class="metric-card mc-green">
+                    <span>Всего событий</span>
+                    <strong>@Metrics.TotalEvents</strong>
+                </article>
+            </button>
         </div>
 
-        <nav class="dashboard-tabs">
-            <button class="tab-button @(ActiveTab == "overview" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("overview")'>Обзор</button>
-            <button class="tab-button @(ActiveTab == "moderation" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("moderation")'>
-                Модерация
-                @if (ModerationQueue.Count > 0)
-                {
-                    <span class="tab-badge">@ModerationQueue.Count</span>
-                }
-            </button>
-            <button class="tab-button @(ActiveTab == "users" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("users")'>
-                Пользователи
-                @if (Metrics.BlockedUsers > 0)
-                {
-                    <span class="tab-badge">@Metrics.BlockedUsers</span>
-                }
-            </button>
-            <button class="tab-button @(ActiveTab == "venues" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("venues")'>
-                Площадки
-                @if (VenueProposals.Count > 0)
-                {
-                    <span class="tab-badge">@VenueProposals.Count</span>
-                }
-            </button>
-            <button class="tab-button @(ActiveTab == "directories" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("directories")'>Справочники</button>
-            <button class="tab-button @(ActiveTab == "analytics" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("analytics")'>Отчеты</button>
-            <button class="tab-button @(ActiveTab == "settings" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("settings")'>Настройки</button>
-            <button class="tab-button @(ActiveTab == "audit" ? "active" : string.Empty)" type="button" @onclick='() => SetTab("audit")'>Аудит</button>
-        </nav>
+        <TabBar Tabs="AdminTabs" ActiveTab="ActiveTab" OnTabChanged="SetTab" />
 
         @if (ActiveTab == "overview")
         {
             <section class="animate-tab">
-                <div class="dashboard-grid dashboard-grid-slim">
-                    <article class="dashboard-card">
-                        <h2>Ключевые метрики</h2>
-                        <ul class="clean-list" style="margin-top:12px">
-                            <li>Опубликовано и активно: <strong>@Metrics.PublishedEvents</strong></li>
-                            <li>Черновики: <strong>@Metrics.DraftEvents</strong></li>
-                            <li>Регистрации: <strong>@Metrics.TotalRegistrations</strong></li>
-                            <li>Лист ожидания: <strong>@Metrics.WaitingListRegistrations</strong></li>
-                            <li>Заблокированные: <strong>@Metrics.BlockedUsers</strong></li>
-                            <li>Площадок в реестре: <strong>@Metrics.TotalVenues</strong></li>
-                        </ul>
-                    </article>
+                @{ var (hasAction, nMsg, nSub, nBtn, nTab) = GetNextStep(); }
+                @if (hasAction)
+                {
+                    <div class="next-step-card">
+                        <div>
+                            <h3>@nMsg</h3>
+                            <p>@nSub</p>
+                        </div>
+                        <button class="btn" type="button" @onclick="() => SetTab(nTab)">@nBtn</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="next-step-card next-step-calm">
+                        <div>
+                            <h3>Нет срочных задач</h3>
+                            <p>Очередь модерации пуста, жалоб нет. Можно проверить аналитику.</p>
+                        </div>
+                        <button class="btn" type="button" @onclick='() => SetTab("analytics")'>Аналитика →</button>
+                    </div>
+                }
 
+                <div class="action-grid" style="margin-bottom:20px">
+                    <button class="action-card" type="button" @onclick='() => SetTab("moderation")'>
+                        <span class="action-card-label">Контент</span>
+                        <h3>Модерация событий</h3>
+                        <p>Одобрить или отклонить мероприятия, обработать жалобы</p>
+                    </button>
+                    <button class="action-card" type="button" @onclick='() => SetTab("users")'>
+                        <span class="action-card-label">Люди</span>
+                        <h3>Пользователи</h3>
+                        <p>Назначить роли, заблокировать или удалить аккаунты</p>
+                    </button>
+                    <button class="action-card" type="button" @onclick='() => SetTab("analytics")'>
+                        <span class="action-card-label">Данные</span>
+                        <h3>Отчёты и аналитика</h3>
+                        <p>Статистика участия, загруженность площадок, экспорт</p>
+                    </button>
+                </div>
+
+                <div class="overview-split">
                     <article class="dashboard-card">
                         <div class="section-head">
-                            <h2>Очередь модерации</h2>
+                            <h3>Очередь модерации</h3>
                             @if (ModerationQueue.Count > 0)
-                            {
-                                <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("moderation")'>Открыть все</button>
-                            }
+                            { <button class="btn btn-ghost btn-small" type="button" @onclick='() => SetTab("moderation")'>Все →</button> }
                         </div>
                         @if (ModerationQueue.Count == 0)
-                        {
-                            <p class="empty-state">Новых событий на модерации нет.</p>
-                        }
+                        { <p class="empty-state">Новых событий на модерации нет.</p> }
                         else
                         {
                             <div class="list-stack">
@@ -117,6 +122,18 @@ else
                             </div>
                         }
                     </article>
+
+                    <article class="dashboard-card">
+                        <h3>Ключевые метрики</h3>
+                        <ul class="clean-list" style="margin-top:12px">
+                            <li>Опубликовано и активно: <strong>@Metrics.PublishedEvents</strong></li>
+                            <li>Черновики: <strong>@Metrics.DraftEvents</strong></li>
+                            <li>Регистрации: <strong>@Metrics.TotalRegistrations</strong></li>
+                            <li>Лист ожидания: <strong>@Metrics.WaitingListRegistrations</strong></li>
+                            <li>Заблокированные: <strong>@Metrics.BlockedUsers</strong></li>
+                            <li>Площадок в реестре: <strong>@Metrics.TotalVenues</strong></li>
+                        </ul>
+                    </article>
                 </div>
             </section>
         }
@@ -129,9 +146,7 @@ else
                 </div>
 
                 @if (ModerationQueue.Count == 0)
-                {
-                    <p class="empty-state">Очередь событий на модерацию пуста.</p>
-                }
+                { <p class="empty-state">Очередь событий на модерацию пуста.</p> }
                 else
                 {
                     <div class="list-stack">
@@ -150,8 +165,7 @@ else
                                     </div>
                                 </div>
                                 <div class="stack-form moderation-card">
-                                    <label>
-                                        Комментарий модератора
+                                    <label>Комментарий модератора
                                         <textarea value="@GetModerationNote(item.Id)" @onchange="e => SetModerationNote(item.Id, e.Value?.ToString())"></textarea>
                                     </label>
                                     <div class="inline-actions">
@@ -168,9 +182,7 @@ else
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Жалобы</h3>
                         @if (Reports.Count == 0)
-                        {
-                            <p class="empty-state">Жалоб нет.</p>
-                        }
+                        { <p class="empty-state">Жалоб нет.</p> }
                         else
                         {
                             <div class="list-stack">
@@ -183,8 +195,7 @@ else
                                             <p class="meta">@report.ReporterEmail · @ReportStatusLabel(report.Status)</p>
                                         </div>
                                         <div class="stack-form moderation-card">
-                                            <label>
-                                                Резолюция
+                                            <label>Резолюция
                                                 <textarea value="@GetReportNote(report.Id)" @onchange="e => SetReportNote(report.Id, e.Value?.ToString())"></textarea>
                                             </label>
                                             <div class="inline-actions">
@@ -202,9 +213,7 @@ else
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Комментарии</h3>
                         @if (Comments.Count == 0)
-                        {
-                            <p class="empty-state">Комментарии не найдены.</p>
-                        }
+                        { <p class="empty-state">Комментарии не найдены.</p> }
                         else
                         {
                             <div class="list-stack">
@@ -229,9 +238,7 @@ else
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Отзывы</h3>
                         @if (Reviews.Count == 0)
-                        {
-                            <p class="empty-state">Отзывов не найдено.</p>
-                        }
+                        { <p class="empty-state">Отзывов не найдено.</p> }
                         else
                         {
                             <div class="list-stack">
@@ -254,10 +261,7 @@ else
                     </article>
                 </div>
 
-                @if (!string.IsNullOrWhiteSpace(ModerationMessage))
-                {
-                    <p class="form-message" style="margin-top:12px">@ModerationMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(ModerationMessage)) { <p class="form-message" style="margin-top:12px">@ModerationMessage</p> }
             </section>
         }
         else if (ActiveTab == "users")
@@ -267,18 +271,10 @@ else
                     <h2>Пользователи и права доступа</h2>
                     <span class="meta">Назначение ролей, блокировка и удаление</span>
                 </div>
-
                 <div class="toolbar-row">
-                    <label class="toolbar-field">
-                        Причина блокировки
-                        <InputText @bind-Value="BlockReason" />
-                    </label>
-                    <label class="toolbar-field">
-                        Дней блокировки
-                        <InputNumber @bind-Value="BlockDays" />
-                    </label>
+                    <label class="toolbar-field">Причина блокировки<InputText @bind-Value="BlockReason" /></label>
+                    <label class="toolbar-field">Дней блокировки<InputNumber @bind-Value="BlockDays" /></label>
                 </div>
-
                 <div class="list-stack">
                     @foreach (var user in Users)
                     {
@@ -286,49 +282,34 @@ else
                             <div>
                                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px">
                                     @if (user.IsBlocked)
-                                    {
-                                        <span class="status-pill sp-cancelled">Заблокирован</span>
-                                    }
+                                    { <span class="status-pill sp-cancelled">Заблокирован</span> }
                                     else
-                                    {
-                                        <span class="status-pill sp-published">Активен</span>
-                                    }
+                                    { <span class="status-pill sp-published">Активен</span> }
                                     <strong>@user.Name</strong>
                                 </div>
                                 <p class="meta">@user.Email</p>
                                 <p class="meta">Роль: @RoleLabel(user.Role)@(user.IsBlocked ? $" · причина: {user.BlockReason}" : string.Empty)</p>
                             </div>
                             <div class="stack-form moderation-card">
-                                <label>
-                                    Роль
+                                <label>Роль
                                     <select value="@GetRoleDraftValue(user.Email)" @onchange="e => SetRoleDraft(user.Email, e.Value?.ToString())">
                                         @foreach (var role in Enum.GetValues<AppRole>().Where(x => x != AppRole.Guest))
-                                        {
-                                            <option value="@role">@RoleLabel(role)</option>
-                                        }
+                                        { <option value="@role">@RoleLabel(role)</option> }
                                     </select>
                                 </label>
                                 <div class="inline-actions">
                                     <button class="btn btn-ghost btn-small" type="button" @onclick="() => SaveUserRole(user.Email)">Сохранить роль</button>
                                     @if (!user.IsBlocked)
-                                    {
-                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => BlockUser(user.Email)">Блокировать</button>
-                                    }
+                                    { <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => BlockUser(user.Email)">Блокировать</button> }
                                     else
-                                    {
-                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => UnblockUser(user.Email)">Разблокировать</button>
-                                    }
+                                    { <button class="btn btn-ghost btn-small" type="button" @onclick="() => UnblockUser(user.Email)">Разблокировать</button> }
                                     <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteUser(user.Email)">Удалить</button>
                                 </div>
                             </div>
                         </article>
                     }
                 </div>
-
-                @if (!string.IsNullOrWhiteSpace(UserMessage))
-                {
-                    <p class="form-message" style="margin-top:12px">@UserMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(UserMessage)) { <p class="form-message" style="margin-top:12px">@UserMessage</p> }
             </section>
         }
         else if (ActiveTab == "venues")
@@ -338,49 +319,18 @@ else
                     <article class="dashboard-card">
                         <div class="section-head">
                             <h2>@(VenueForm.Id == 0 ? "Новая площадка" : "Редактирование площадки")</h2>
-                            @if (VenueForm.Id != 0)
-                            {
-                                <button class="btn btn-ghost btn-small" type="button" @onclick="ResetVenueForm">Новая запись</button>
-                            }
+                            @if (VenueForm.Id != 0) { <button class="btn btn-ghost btn-small" type="button" @onclick="ResetVenueForm">Новая запись</button> }
                         </div>
-
                         <EditForm Model="VenueForm" OnValidSubmit="SaveVenue" class="stack-form">
-                            <label>
-                                Название
-                                <InputText @bind-Value="VenueForm.Name" />
-                            </label>
-                            <label>
-                                Адрес
-                                <InputText @bind-Value="VenueForm.Address" />
-                            </label>
-                            <label>
-                                Район
-                                <InputText @bind-Value="VenueForm.District" />
-                            </label>
-                            <label>
-                                Описание
-                                <InputTextArea @bind-Value="VenueForm.Description" />
-                            </label>
-                            <label>
-                                Вместимость
-                                <InputNumber @bind-Value="VenueForm.Capacity" />
-                            </label>
-                            <label class="checkbox-row">
-                                <InputCheckbox @bind-Value="VenueForm.IsAccessible" />
-                                <span>Доступная среда</span>
-                            </label>
-                            <label class="checkbox-row">
-                                <InputCheckbox @bind-Value="VenueForm.IsPublic" />
-                                <span>Опубликована</span>
-                            </label>
-                            <label>
-                                Широта
-                                <InputNumber @bind-Value="VenueForm.Latitude" />
-                            </label>
-                            <label>
-                                Долгота
-                                <InputNumber @bind-Value="VenueForm.Longitude" />
-                            </label>
+                            <label>Название<InputText @bind-Value="VenueForm.Name" /></label>
+                            <label>Адрес<InputText @bind-Value="VenueForm.Address" /></label>
+                            <label>Район<InputText @bind-Value="VenueForm.District" /></label>
+                            <label>Описание<InputTextArea @bind-Value="VenueForm.Description" /></label>
+                            <label>Вместимость<InputNumber @bind-Value="VenueForm.Capacity" /></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="VenueForm.IsAccessible" /><span>Доступная среда</span></label>
+                            <label class="checkbox-row"><InputCheckbox @bind-Value="VenueForm.IsPublic" /><span>Опубликована</span></label>
+                            <label>Широта<InputNumber @bind-Value="VenueForm.Latitude" /></label>
+                            <label>Долгота<InputNumber @bind-Value="VenueForm.Longitude" /></label>
                             <button class="btn" type="submit">Сохранить площадку</button>
                         </EditForm>
                     </article>
@@ -393,14 +343,8 @@ else
                                 <article class="list-card list-item">
                                     <div>
                                         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-                                            @if (venue.IsPublic)
-                                            {
-                                                <span class="status-pill sp-published">Опубликована</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="status-pill sp-draft">Скрыта</span>
-                                            }
+                                            @if (venue.IsPublic) { <span class="status-pill sp-published">Опубликована</span> }
+                                            else { <span class="status-pill sp-draft">Скрыта</span> }
                                             <strong>@venue.Name</strong>
                                         </div>
                                         <p class="meta">@venue.District · @venue.Address · вместимость @venue.Capacity</p>
@@ -430,10 +374,7 @@ else
                                             <p class="meta">@proposal.ProposedByEmail</p>
                                         </div>
                                         <div class="stack-form moderation-card">
-                                            <label>
-                                                Заметка
-                                                <textarea value="@GetProposalNote(proposal.Id)" @onchange="e => SetProposalNote(proposal.Id, e.Value?.ToString())"></textarea>
-                                            </label>
+                                            <label>Заметка<textarea value="@GetProposalNote(proposal.Id)" @onchange="e => SetProposalNote(proposal.Id, e.Value?.ToString())"></textarea></label>
                                             <div class="inline-actions">
                                                 <button class="btn btn-ghost btn-small" type="button" @onclick="() => ApproveProposal(proposal.Id)">Одобрить</button>
                                                 <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => RejectProposal(proposal.Id)">Отклонить</button>
@@ -446,11 +387,7 @@ else
                         }
                     </article>
                 </div>
-
-                @if (!string.IsNullOrWhiteSpace(VenueMessage))
-                {
-                    <p class="form-message" style="margin-top:12px">@VenueMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(VenueMessage)) { <p class="form-message" style="margin-top:12px">@VenueMessage</p> }
             </section>
         }
         else if (ActiveTab == "directories")
@@ -463,24 +400,20 @@ else
                         <button class="btn btn-ghost" type="button" @onclick="AddCategory">Добавить</button>
                     </div>
                     <div class="list-stack">
-                        @foreach (var category in Categories)
+                        @foreach (var cat in Categories)
                         {
                             <article class="list-card list-item">
                                 <div class="stack-form moderation-card">
-                                    <label>
-                                        Название
-                                        <input value="@GetCategoryDraft(category)" @onchange="e => SetCategoryDraft(category, e.Value?.ToString())" />
-                                    </label>
+                                    <label>Название<input value="@GetCategoryDraft(cat)" @onchange="e => SetCategoryDraft(cat, e.Value?.ToString())" /></label>
                                     <div class="inline-actions">
-                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => RenameCategory(category)">Переименовать</button>
-                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteCategory(category)">Удалить</button>
+                                        <button class="btn btn-ghost btn-small" type="button" @onclick="() => RenameCategory(cat)">Переименовать</button>
+                                        <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteCategory(cat)">Удалить</button>
                                     </div>
                                 </div>
                             </article>
                         }
                     </div>
                 </article>
-
                 <article class="dashboard-card">
                     <h2>Теги</h2>
                     <div class="inline-actions" style="margin:12px 0">
@@ -492,10 +425,7 @@ else
                         {
                             <article class="list-card list-item">
                                 <div class="stack-form moderation-card">
-                                    <label>
-                                        Название
-                                        <input value="@GetTagDraft(tag)" @onchange="e => SetTagDraft(tag, e.Value?.ToString())" />
-                                    </label>
+                                    <label>Название<input value="@GetTagDraft(tag)" @onchange="e => SetTagDraft(tag, e.Value?.ToString())" /></label>
                                     <div class="inline-actions">
                                         <button class="btn btn-ghost btn-small" type="button" @onclick="() => RenameTag(tag)">Переименовать</button>
                                         <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteTag(tag)">Удалить</button>
@@ -505,7 +435,6 @@ else
                         }
                     </div>
                 </article>
-
                 <article class="dashboard-card">
                     <h2>Районы</h2>
                     <div class="inline-actions" style="margin:12px 0">
@@ -517,10 +446,7 @@ else
                         {
                             <article class="list-card list-item">
                                 <div class="stack-form moderation-card">
-                                    <label>
-                                        Название
-                                        <input value="@GetDistrictDraft(district)" @onchange="e => SetDistrictDraft(district, e.Value?.ToString())" />
-                                    </label>
+                                    <label>Название<input value="@GetDistrictDraft(district)" @onchange="e => SetDistrictDraft(district, e.Value?.ToString())" /></label>
                                     <div class="inline-actions">
                                         <button class="btn btn-ghost btn-small" type="button" @onclick="() => RenameDistrict(district)">Переименовать</button>
                                         <button class="btn btn-ghost btn-small danger" type="button" @onclick="() => DeleteDistrict(district)">Удалить</button>
@@ -530,11 +456,7 @@ else
                         }
                     </div>
                 </article>
-
-                @if (!string.IsNullOrWhiteSpace(DirectoryMessage))
-                {
-                    <p class="form-message" style="grid-column:1/-1;margin-top:4px">@DirectoryMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(DirectoryMessage)) { <p class="form-message" style="grid-column:1/-1;margin-top:4px">@DirectoryMessage</p> }
             </section>
         }
         else if (ActiveTab == "analytics")
@@ -544,27 +466,13 @@ else
                     <h2>Аналитические отчеты</h2>
                     <span class="meta">Статистика и экспорт в MS Office-совместимые форматы</span>
                 </div>
-
                 <div class="toolbar-row">
-                    <label class="toolbar-field">
-                        Период с
-                        <InputDate @bind-Value="AnalyticsFrom" />
-                    </label>
-                    <label class="toolbar-field">
-                        Период по
-                        <InputDate @bind-Value="AnalyticsTo" />
-                    </label>
-                    <label class="toolbar-field">
-                        Горизонт, мес.
-                        <InputNumber @bind-Value="AnalyticsHorizonMonths" />
-                    </label>
-                    <label class="toolbar-field">
-                        Экспорт
+                    <label class="toolbar-field">Период с<InputDate @bind-Value="AnalyticsFrom" /></label>
+                    <label class="toolbar-field">Период по<InputDate @bind-Value="AnalyticsTo" /></label>
+                    <label class="toolbar-field">Горизонт, мес.<InputNumber @bind-Value="AnalyticsHorizonMonths" /></label>
+                    <label class="toolbar-field">Экспорт
                         <InputSelect @bind-Value="SelectedReportKind">
-                            @foreach (var kind in Enum.GetValues<AnalyticsReportKind>())
-                            {
-                                <option value="@kind">@ReportKindLabel(kind)</option>
-                            }
+                            @foreach (var kind in Enum.GetValues<AnalyticsReportKind>()) { <option value="@kind">@ReportKindLabel(kind)</option> }
                         </InputSelect>
                     </label>
                     <button class="btn btn-ghost" type="button" @onclick="RefreshAnalytics">Обновить</button>
@@ -575,71 +483,36 @@ else
                         <a class="btn btn-ghost" href="@AnalyticsSpreadsheetHref" download="analytics-excel.xml">Excel XML</a>
                     }
                 </div>
-
                 <div class="dashboard-grid dashboard-grid-slim">
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Участники по категориям</h3>
-                        <table class="data-table">
-                            <thead><tr><th>Категория</th><th>События</th><th>Участники</th></tr></thead>
-                            <tbody>
-                            @foreach (var item in Analytics.ParticipantsByCategory)
-                            {
-                                <tr><td>@item.Category</td><td>@item.EventCount</td><td>@item.ParticipantCount</td></tr>
-                            }
-                            </tbody>
-                        </table>
+                        <table class="data-table"><thead><tr><th>Категория</th><th>События</th><th>Участники</th></tr></thead><tbody>
+                        @foreach (var item in Analytics.ParticipantsByCategory) { <tr><td>@item.Category</td><td>@item.EventCount</td><td>@item.ParticipantCount</td></tr> }
+                        </tbody></table>
                     </article>
-
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Загруженность площадок</h3>
-                        <table class="data-table">
-                            <thead><tr><th>Площадка</th><th>События</th><th>Регистрации</th><th>Явка</th></tr></thead>
-                            <tbody>
-                            @foreach (var item in Analytics.VenueLoad)
-                            {
-                                <tr><td>@item.Venue</td><td>@item.EventCount</td><td>@item.RegisteredParticipants</td><td>@item.ActualAttendance</td></tr>
-                            }
-                            </tbody>
-                        </table>
+                        <table class="data-table"><thead><tr><th>Площадка</th><th>События</th><th>Регистрации</th><th>Явка</th></tr></thead><tbody>
+                        @foreach (var item in Analytics.VenueLoad) { <tr><td>@item.Venue</td><td>@item.EventCount</td><td>@item.RegisteredParticipants</td><td>@item.ActualAttendance</td></tr> }
+                        </tbody></table>
                     </article>
-
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Результативность организаторов</h3>
-                        <table class="data-table">
-                            <thead><tr><th>Организатор</th><th>Создано</th><th>Одобрено</th><th>Успешно</th></tr></thead>
-                            <tbody>
-                            @foreach (var item in Analytics.OrganizerPerformance)
-                            {
-                                <tr><td>@item.OrganizerName</td><td>@item.CreatedEvents</td><td>@item.ApprovedEvents</td><td>@item.SuccessfulEvents</td></tr>
-                            }
-                            </tbody>
-                        </table>
+                        <table class="data-table"><thead><tr><th>Организатор</th><th>Создано</th><th>Одобрено</th><th>Успешно</th></tr></thead><tbody>
+                        @foreach (var item in Analytics.OrganizerPerformance) { <tr><td>@item.OrganizerName</td><td>@item.CreatedEvents</td><td>@item.ApprovedEvents</td><td>@item.SuccessfulEvents</td></tr> }
+                        </tbody></table>
                     </article>
-
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>План и факт</h3>
-                        <table class="data-table">
-                            <thead><tr><th>Событие</th><th>План</th><th>Регистрации</th><th>Явка</th></tr></thead>
-                            <tbody>
-                            @foreach (var item in Analytics.AttendanceVariance)
-                            {
-                                <tr><td>@item.EventTitle</td><td>@item.PlannedParticipants</td><td>@item.RegisteredParticipants</td><td>@item.ActualAttendance</td></tr>
-                            }
-                            </tbody>
-                        </table>
+                        <table class="data-table"><thead><tr><th>Событие</th><th>План</th><th>Регистрации</th><th>Явка</th></tr></thead><tbody>
+                        @foreach (var item in Analytics.AttendanceVariance) { <tr><td>@item.EventTitle</td><td>@item.PlannedParticipants</td><td>@item.RegisteredParticipants</td><td>@item.ActualAttendance</td></tr> }
+                        </tbody></table>
                     </article>
-
                     <article class="dashboard-card dashboard-card-soft">
                         <h3>Утвержденные мероприятия на горизонт</h3>
-                        <table class="data-table">
-                            <thead><tr><th>Событие</th><th>Категория</th><th>Организатор</th><th>Дата</th></tr></thead>
-                            <tbody>
-                            @foreach (var item in Analytics.ApprovedEventsPlan)
-                            {
-                                <tr><td>@item.Title</td><td>@item.Category</td><td>@item.OrganizerName</td><td>@item.Date.ToString("dd.MM.yyyy")</td></tr>
-                            }
-                            </tbody>
-                        </table>
+                        <table class="data-table"><thead><tr><th>Событие</th><th>Категория</th><th>Организатор</th><th>Дата</th></tr></thead><tbody>
+                        @foreach (var item in Analytics.ApprovedEventsPlan) { <tr><td>@item.Title</td><td>@item.Category</td><td>@item.OrganizerName</td><td>@item.Date.ToString("dd.MM.yyyy")</td></tr> }
+                        </tbody></table>
                     </article>
                 </div>
             </section>
@@ -651,43 +524,17 @@ else
                     <h2>Параметры системы</h2>
                     <span class="meta">Тонкая настройка лимитов и системных шаблонов</span>
                 </div>
-
                 <EditForm Model="Settings" OnValidSubmit="SaveSettings" class="stack-form">
-                    <label>
-                        Максимальный размер загрузки, МБ
-                        <InputNumber @bind-Value="Settings.MaxFileUploadMb" />
-                    </label>
-                    <label>
-                        Антиспам: комментариев в час
-                        <InputNumber @bind-Value="Settings.AntiSpamMaxCommentsPerHour" />
-                    </label>
-                    <label class="checkbox-row">
-                        <InputCheckbox @bind-Value="Settings.AllowScheduledPublishing" />
-                        <span>Разрешить отложенную публикацию</span>
-                    </label>
-                    <label>
-                        Шаблон одобрения
-                        <InputTextArea @bind-Value="Settings.EventApprovedTemplate" />
-                    </label>
-                    <label>
-                        Шаблон отклонения
-                        <InputTextArea @bind-Value="Settings.EventRejectedTemplate" />
-                    </label>
-                    <label>
-                        Шаблон переноса
-                        <InputTextArea @bind-Value="Settings.EventRescheduledTemplate" />
-                    </label>
-                    <label>
-                        Шаблон отмены
-                        <InputTextArea @bind-Value="Settings.EventCancelledTemplate" />
-                    </label>
+                    <label>Максимальный размер загрузки, МБ<InputNumber @bind-Value="Settings.MaxFileUploadMb" /></label>
+                    <label>Антиспам: комментариев в час<InputNumber @bind-Value="Settings.AntiSpamMaxCommentsPerHour" /></label>
+                    <label class="checkbox-row"><InputCheckbox @bind-Value="Settings.AllowScheduledPublishing" /><span>Разрешить отложенную публикацию</span></label>
+                    <label>Шаблон одобрения<InputTextArea @bind-Value="Settings.EventApprovedTemplate" /></label>
+                    <label>Шаблон отклонения<InputTextArea @bind-Value="Settings.EventRejectedTemplate" /></label>
+                    <label>Шаблон переноса<InputTextArea @bind-Value="Settings.EventRescheduledTemplate" /></label>
+                    <label>Шаблон отмены<InputTextArea @bind-Value="Settings.EventCancelledTemplate" /></label>
                     <button class="btn" type="submit">Сохранить настройки</button>
                 </EditForm>
-
-                @if (!string.IsNullOrWhiteSpace(SettingsMessage))
-                {
-                    <p class="form-message" style="margin-top:12px">@SettingsMessage</p>
-                }
+                @if (!string.IsNullOrWhiteSpace(SettingsMessage)) { <p class="form-message" style="margin-top:12px">@SettingsMessage</p> }
             </section>
         }
         else if (ActiveTab == "audit")
@@ -697,28 +544,15 @@ else
                     <h2>Мониторинг активности</h2>
                     <span class="meta">Последние действия пользователей и администраторов</span>
                 </div>
-
                 <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Когда</th>
-                            <th>Кто</th>
-                            <th>Роль</th>
-                            <th>Действие</th>
-                            <th>Сущность</th>
-                            <th>Детали</th>
-                        </tr>
-                    </thead>
+                    <thead><tr><th>Когда</th><th>Кто</th><th>Роль</th><th>Действие</th><th>Сущность</th><th>Детали</th></tr></thead>
                     <tbody>
                     @foreach (var item in AuditLog)
                     {
                         <tr>
                             <td>@item.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
-                            <td>@item.ActorEmail</td>
-                            <td>@RoleLabel(item.ActorRole)</td>
-                            <td>@item.Action</td>
-                            <td>@item.EntityType #@item.EntityId</td>
-                            <td>@item.Details</td>
+                            <td>@item.ActorEmail</td><td>@RoleLabel(item.ActorRole)</td>
+                            <td>@item.Action</td><td>@item.EntityType #@item.EntityId</td><td>@item.Details</td>
                         </tr>
                     }
                     </tbody>
@@ -729,26 +563,11 @@ else
 }
 
 @code {
-    private sealed class CommentRow
-    {
-        public int Id { get; init; }
-        public string EventTitle { get; init; } = string.Empty;
-        public string AuthorName { get; init; } = string.Empty;
-        public string Text { get; init; } = string.Empty;
-        public bool IsHidden { get; init; }
-    }
+    private sealed class CommentRow { public int Id { get; init; } public string EventTitle { get; init; } = string.Empty; public string AuthorName { get; init; } = string.Empty; public string Text { get; init; } = string.Empty; public bool IsHidden { get; init; } }
+    private sealed class ReviewRow  { public int Id { get; init; } public string EventTitle { get; init; } = string.Empty; public string AuthorName { get; init; } = string.Empty; public int Rating { get; init; } public string Text { get; init; } = string.Empty; public bool IsHidden { get; init; } }
 
-    private sealed class ReviewRow
-    {
-        public int Id { get; init; }
-        public string EventTitle { get; init; } = string.Empty;
-        public string AuthorName { get; init; } = string.Empty;
-        public int Rating { get; init; }
-        public string Text { get; init; } = string.Empty;
-        public bool IsHidden { get; init; }
-    }
-
-    private string ActiveTab { get; set; } = "overview";
+    private const string DefaultTab = "overview";
+    private string ActiveTab { get; set; } = DefaultTab;
     private DashboardMetrics Metrics { get; set; } = new();
     private IReadOnlyList<CityEvent> AllEvents { get; set; } = [];
     private IReadOnlyList<CityEvent> ModerationQueue { get; set; } = [];
@@ -790,26 +609,38 @@ else
     private string AnalyticsSpreadsheetContent { get; set; } = string.Empty;
 
     private bool CanRender => Session.IsAuthenticated && Session.CurrentRole == AppRole.Admin;
-
     private string AnalyticsCsvHref => $"data:text/csv;charset=utf-8,{Uri.EscapeDataString(AnalyticsCsvContent)}";
-
     private string AnalyticsSpreadsheetHref => $"data:application/vnd.ms-excel;charset=utf-8,{Uri.EscapeDataString(AnalyticsSpreadsheetContent)}";
+
+    private IReadOnlyList<TabBar.TabDef> AdminTabs => [
+        new("overview",     "Обзор"),
+        new("moderation",   "Модерация",    ModerationQueue.Count),
+        new("users",        "Пользователи", Metrics.BlockedUsers),
+        new("venues",       "Площадки",     VenueProposals.Count),
+        new("directories",  "Справочники"),
+        new("analytics",    "Отчёты"),
+        new("settings",     "Настройки"),
+        new("audit",        "Аудит"),
+    ];
 
     protected override void OnInitialized()
     {
-        if (!Session.IsAuthenticated)
-        {
-            Nav.NavigateTo("/login", forceLoad: false);
-            return;
-        }
-
-        if (Session.CurrentRole != AppRole.Admin)
-        {
-            Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false);
-            return;
-        }
-
+        if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", forceLoad: false); return; }
+        if (Session.CurrentRole != AppRole.Admin) { Nav.NavigateTo(Session.GetDashboardUrl(), forceLoad: false); return; }
+        ActiveTab = GetTabFromUrl(DefaultTab);
         LoadData();
+    }
+
+    private string GetTabFromUrl(string fallback)
+    {
+        var uri = new Uri(Nav.Uri);
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length == 2 && parts[0] == "tab")
+                return Uri.UnescapeDataString(parts[1]);
+        }
+        return fallback;
     }
 
     private void LoadData()
@@ -828,380 +659,117 @@ else
         AuditLog = EventsService.GetAuditLog();
         Analytics = EventsService.GetAnalyticsReports(AnalyticsFrom, AnalyticsTo, AnalyticsHorizonMonths);
 
-        Comments = AllEvents
-            .SelectMany(x => EventsService.GetCommentsForEvent(x.Id, true)
-                .Select(comment => new CommentRow
-                {
-                    Id = comment.Id,
-                    EventTitle = x.Title,
-                    AuthorName = comment.AuthorName,
-                    Text = comment.Text,
-                    IsHidden = comment.IsHidden
-                }))
-            .OrderByDescending(x => x.Id)
-            .ToList();
+        Comments = AllEvents.SelectMany(x => EventsService.GetCommentsForEvent(x.Id, true)
+            .Select(c => new CommentRow { Id = c.Id, EventTitle = x.Title, AuthorName = c.AuthorName, Text = c.Text, IsHidden = c.IsHidden }))
+            .OrderByDescending(x => x.Id).ToList();
 
-        Reviews = AllEvents
-            .SelectMany(x => EventsService.GetReviewsForEvent(x.Id, true)
-                .Select(review => new ReviewRow
-                {
-                    Id = review.Id,
-                    EventTitle = x.Title,
-                    AuthorName = review.AuthorName,
-                    Rating = review.Rating,
-                    Text = review.Text,
-                    IsHidden = review.IsHidden
-                }))
-            .OrderByDescending(x => x.Id)
-            .ToList();
+        Reviews = AllEvents.SelectMany(x => EventsService.GetReviewsForEvent(x.Id, true)
+            .Select(r => new ReviewRow { Id = r.Id, EventTitle = x.Title, AuthorName = r.AuthorName, Rating = r.Rating, Text = r.Text, IsHidden = r.IsHidden }))
+            .OrderByDescending(x => x.Id).ToList();
 
-        foreach (var user in Users)
-        {
-            RoleDrafts[user.Email] = user.Role;
-        }
-
-        foreach (var category in Categories)
-        {
-            CategoryDrafts[category] = category;
-        }
-
-        foreach (var tag in Tags)
-        {
-            TagDrafts[tag] = tag;
-        }
-
-        foreach (var district in Districts)
-        {
-            DistrictDrafts[district] = district;
-        }
+        foreach (var u in Users) RoleDrafts[u.Email] = u.Role;
+        foreach (var c in Categories) CategoryDrafts[c] = c;
+        foreach (var t in Tags) TagDrafts[t] = t;
+        foreach (var d in Districts) DistrictDrafts[d] = d;
     }
 
     private void SetTab(string tab)
     {
         ActiveTab = tab;
+        Nav.NavigateTo($"/cabinet/admin?tab={Uri.EscapeDataString(tab)}", replace: true);
     }
 
-    private void ApproveEvent(int eventId)
+    private (bool HasAction, string Msg, string Sub, string Btn, string Tab) GetNextStep()
     {
-        var result = EventsService.ApproveEvent(eventId, GetModerationNote(eventId), Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
+        if (ModerationQueue.Count > 0)
+            return (true, $"{ModerationQueue.Count} событий ждут модерации",
+                    "Одобрите или отклоните события организаторов",
+                    "Открыть очередь →", "moderation");
+        if (Metrics.OpenReports > 0)
+            return (true, $"{Metrics.OpenReports} открытых жалоб",
+                    "Обработайте жалобы пользователей",
+                    "К жалобам →", "moderation");
+        return (false, string.Empty, string.Empty, string.Empty, string.Empty);
     }
 
-    private void RejectEvent(int eventId)
-    {
-        var result = EventsService.RejectEvent(eventId, GetModerationNote(eventId), Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
-    }
+    private void ApproveEvent(int id) { ModerationMessage = EventsService.ApproveEvent(id, GetModerationNote(id), Session.CurrentEmail).Message; LoadData(); }
+    private void RejectEvent(int id)  { ModerationMessage = EventsService.RejectEvent(id, GetModerationNote(id), Session.CurrentEmail).Message; LoadData(); }
+    private string GetModerationNote(int id) => ModerationNotes.TryGetValue(id, out var n) ? n : string.Empty;
+    private void SetModerationNote(int id, string? n) => ModerationNotes[id] = n?.Trim() ?? string.Empty;
+    private string GetReportNote(int id) => ReportNotes.TryGetValue(id, out var n) ? n : string.Empty;
+    private void SetReportNote(int id, string? n) => ReportNotes[id] = n?.Trim() ?? string.Empty;
+    private string GetProposalNote(int id) => ProposalNotes.TryGetValue(id, out var n) ? n : string.Empty;
+    private void SetProposalNote(int id, string? n) => ProposalNotes[id] = n?.Trim() ?? string.Empty;
 
-    private string GetModerationNote(int eventId) => ModerationNotes.TryGetValue(eventId, out var note) ? note : string.Empty;
+    private void SetReportStatus(int id, ReportStatus s) { ModerationMessage = EventsService.SetReportStatus(id, s, Session.CurrentEmail, GetReportNote(id)).Message; LoadData(); }
+    private void DeleteReport(int id)     { ModerationMessage = EventsService.DeleteReport(id, Session.CurrentEmail).Message; LoadData(); }
+    private void ToggleCommentVisibility(int id, bool hide) { ModerationMessage = EventsService.ModerateComment(id, hide, Session.CurrentEmail).Message; LoadData(); }
+    private void DeleteComment(int id)    { ModerationMessage = EventsService.DeleteComment(id, Session.CurrentEmail).Message; LoadData(); }
+    private void ToggleReviewVisibility(int id, bool hide) { ModerationMessage = EventsService.ModerateReview(id, hide, Session.CurrentEmail).Message; LoadData(); }
+    private void DeleteReview(int id)     { ModerationMessage = EventsService.DeleteReview(id, Session.CurrentEmail).Message; LoadData(); }
 
-    private void SetModerationNote(int eventId, string? note) => ModerationNotes[eventId] = note?.Trim() ?? string.Empty;
-
-    private string GetReportNote(int reportId) => ReportNotes.TryGetValue(reportId, out var note) ? note : string.Empty;
-
-    private void SetReportNote(int reportId, string? note) => ReportNotes[reportId] = note?.Trim() ?? string.Empty;
-
-    private string GetProposalNote(int proposalId) => ProposalNotes.TryGetValue(proposalId, out var note) ? note : string.Empty;
-
-    private void SetProposalNote(int proposalId, string? note) => ProposalNotes[proposalId] = note?.Trim() ?? string.Empty;
-
-    private void SetReportStatus(int reportId, ReportStatus status)
-    {
-        var result = EventsService.SetReportStatus(reportId, status, Session.CurrentEmail, GetReportNote(reportId));
-        ModerationMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteReport(int reportId)
-    {
-        var result = EventsService.DeleteReport(reportId, Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
-    }
-
-    private void ToggleCommentVisibility(int commentId, bool hide)
-    {
-        var result = EventsService.ModerateComment(commentId, hide, Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteComment(int commentId)
-    {
-        var result = EventsService.DeleteComment(commentId, Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
-    }
-
-    private void ToggleReviewVisibility(int reviewId, bool hide)
-    {
-        var result = EventsService.ModerateReview(reviewId, hide, Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteReview(int reviewId)
-    {
-        var result = EventsService.DeleteReview(reviewId, Session.CurrentEmail);
-        ModerationMessage = result.Message;
-        LoadData();
-    }
-
-    private string GetRoleDraftValue(string email)
-    {
-        return RoleDrafts.TryGetValue(email, out var role)
-            ? role.ToString()
-            : AppRole.User.ToString();
-    }
-
-    private void SetRoleDraft(string email, string? role)
-    {
-        if (Enum.TryParse<AppRole>(role, out var parsed))
-        {
-            RoleDrafts[email] = parsed;
-        }
-    }
-
-    private void SaveUserRole(string email)
-    {
-        if (!RoleDrafts.TryGetValue(email, out var role))
-        {
-            return;
-        }
-
-        var result = EventsService.AssignRole(Session.CurrentEmail, email, role);
-        UserMessage = result.Message;
-        LoadData();
-    }
-
-    private void BlockUser(string email)
-    {
-        var result = EventsService.BlockUser(Session.CurrentEmail, email, BlockDays, BlockReason);
-        UserMessage = result.Message;
-        LoadData();
-    }
-
-    private void UnblockUser(string email)
-    {
-        var result = EventsService.UnblockUser(Session.CurrentEmail, email);
-        UserMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteUser(string email)
-    {
-        var result = EventsService.DeleteUser(Session.CurrentEmail, email);
-        UserMessage = result.Message;
-        LoadData();
-    }
+    private string GetRoleDraftValue(string email) => RoleDrafts.TryGetValue(email, out var r) ? r.ToString() : AppRole.User.ToString();
+    private void SetRoleDraft(string email, string? role) { if (Enum.TryParse<AppRole>(role, out var p)) RoleDrafts[email] = p; }
+    private void SaveUserRole(string email) { if (!RoleDrafts.TryGetValue(email, out var r)) return; UserMessage = EventsService.AssignRole(Session.CurrentEmail, email, r).Message; LoadData(); }
+    private void BlockUser(string email)    { UserMessage = EventsService.BlockUser(Session.CurrentEmail, email, BlockDays, BlockReason).Message; LoadData(); }
+    private void UnblockUser(string email)  { UserMessage = EventsService.UnblockUser(Session.CurrentEmail, email).Message; LoadData(); }
+    private void DeleteUser(string email)   { UserMessage = EventsService.DeleteUser(Session.CurrentEmail, email).Message; LoadData(); }
 
     private void SaveVenue()
     {
-        var result = VenueForm.Id == 0
-            ? EventsService.AddVenue(Session.CurrentEmail, VenueForm)
-            : EventsService.UpdateVenue(Session.CurrentEmail, VenueForm);
-
+        var result = VenueForm.Id == 0 ? EventsService.AddVenue(Session.CurrentEmail, VenueForm) : EventsService.UpdateVenue(Session.CurrentEmail, VenueForm);
         VenueMessage = result.Message;
-        if (result.Success)
-        {
-            ResetVenueForm();
-        }
-
+        if (result.Success) ResetVenueForm();
         LoadData();
     }
-
-    private void EditVenue(int venueId)
+    private void EditVenue(int id)
     {
-        var venue = Venues.FirstOrDefault(x => x.Id == venueId);
-        if (venue is null)
-        {
-            return;
-        }
-
-        VenueForm = new Venue
-        {
-            Id = venue.Id,
-            Name = venue.Name,
-            Address = venue.Address,
-            District = venue.District,
-            Description = venue.Description,
-            Capacity = venue.Capacity,
-            IsAccessible = venue.IsAccessible,
-            IsPublic = venue.IsPublic,
-            Latitude = venue.Latitude,
-            Longitude = venue.Longitude
-        };
+        var v = Venues.FirstOrDefault(x => x.Id == id);
+        if (v is null) return;
+        VenueForm = new Venue { Id = v.Id, Name = v.Name, Address = v.Address, District = v.District, Description = v.Description, Capacity = v.Capacity, IsAccessible = v.IsAccessible, IsPublic = v.IsPublic, Latitude = v.Latitude, Longitude = v.Longitude };
     }
+    private void ResetVenueForm() => VenueForm = new Venue();
+    private void ToggleVenueVisibility(int id) { VenueMessage = EventsService.ToggleVenueVisibility(Session.CurrentEmail, id).Message; LoadData(); }
+    private void DeleteVenue(int id)            { VenueMessage = EventsService.DeleteVenue(Session.CurrentEmail, id).Message; LoadData(); }
+    private void ApproveProposal(int id) { VenueMessage = EventsService.ApproveVenueProposal(Session.CurrentEmail, id, GetProposalNote(id)).Message; LoadData(); }
+    private void RejectProposal(int id)  { VenueMessage = EventsService.RejectVenueProposal(Session.CurrentEmail, id, GetProposalNote(id)).Message; LoadData(); }
+    private void DeleteProposal(int id)  { VenueMessage = EventsService.DeleteVenueProposal(Session.CurrentEmail, id).Message; LoadData(); }
 
-    private void ResetVenueForm()
-    {
-        VenueForm = new Venue();
-    }
+    private void AddCategory() { DirectoryMessage = EventsService.AddCategory(Session.CurrentEmail, NewCategory).Message; NewCategory = string.Empty; LoadData(); }
+    private string GetCategoryDraft(string k) => CategoryDrafts.TryGetValue(k, out var v) ? v : k;
+    private void SetCategoryDraft(string k, string? v) => CategoryDrafts[k] = v?.Trim() ?? string.Empty;
+    private void RenameCategory(string c) { DirectoryMessage = EventsService.RenameCategory(Session.CurrentEmail, c, GetCategoryDraft(c)).Message; LoadData(); }
+    private void DeleteCategory(string c) { DirectoryMessage = EventsService.DeleteCategory(Session.CurrentEmail, c).Message; LoadData(); }
 
-    private void ToggleVenueVisibility(int venueId)
-    {
-        var result = EventsService.ToggleVenueVisibility(Session.CurrentEmail, venueId);
-        VenueMessage = result.Message;
-        LoadData();
-    }
+    private void AddTag() { DirectoryMessage = EventsService.AddTag(Session.CurrentEmail, NewTag).Message; NewTag = string.Empty; LoadData(); }
+    private string GetTagDraft(string k) => TagDrafts.TryGetValue(k, out var v) ? v : k;
+    private void SetTagDraft(string k, string? v) => TagDrafts[k] = v?.Trim() ?? string.Empty;
+    private void RenameTag(string c) { DirectoryMessage = EventsService.RenameTag(Session.CurrentEmail, c, GetTagDraft(c)).Message; LoadData(); }
+    private void DeleteTag(string c) { DirectoryMessage = EventsService.DeleteTag(Session.CurrentEmail, c).Message; LoadData(); }
 
-    private void DeleteVenue(int venueId)
-    {
-        var result = EventsService.DeleteVenue(Session.CurrentEmail, venueId);
-        VenueMessage = result.Message;
-        LoadData();
-    }
+    private void AddDistrict() { DirectoryMessage = EventsService.AddDistrict(Session.CurrentEmail, NewDistrict).Message; NewDistrict = string.Empty; LoadData(); }
+    private string GetDistrictDraft(string k) => DistrictDrafts.TryGetValue(k, out var v) ? v : k;
+    private void SetDistrictDraft(string k, string? v) => DistrictDrafts[k] = v?.Trim() ?? string.Empty;
+    private void RenameDistrict(string c) { DirectoryMessage = EventsService.RenameDistrict(Session.CurrentEmail, c, GetDistrictDraft(c)).Message; LoadData(); }
+    private void DeleteDistrict(string c) { DirectoryMessage = EventsService.DeleteDistrict(Session.CurrentEmail, c).Message; LoadData(); }
 
-    private void ApproveProposal(int proposalId)
-    {
-        var result = EventsService.ApproveVenueProposal(Session.CurrentEmail, proposalId, GetProposalNote(proposalId));
-        VenueMessage = result.Message;
-        LoadData();
-    }
-
-    private void RejectProposal(int proposalId)
-    {
-        var result = EventsService.RejectVenueProposal(Session.CurrentEmail, proposalId, GetProposalNote(proposalId));
-        VenueMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteProposal(int proposalId)
-    {
-        var result = EventsService.DeleteVenueProposal(Session.CurrentEmail, proposalId);
-        VenueMessage = result.Message;
-        LoadData();
-    }
-
-    private void AddCategory()
-    {
-        var result = EventsService.AddCategory(Session.CurrentEmail, NewCategory);
-        DirectoryMessage = result.Message;
-        NewCategory = string.Empty;
-        LoadData();
-    }
-
-    private string GetCategoryDraft(string key) => CategoryDrafts.TryGetValue(key, out var value) ? value : key;
-
-    private void SetCategoryDraft(string key, string? value) => CategoryDrafts[key] = value?.Trim() ?? string.Empty;
-
-    private void RenameCategory(string current)
-    {
-        var result = EventsService.RenameCategory(Session.CurrentEmail, current, GetCategoryDraft(current));
-        DirectoryMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteCategory(string current)
-    {
-        var result = EventsService.DeleteCategory(Session.CurrentEmail, current);
-        DirectoryMessage = result.Message;
-        LoadData();
-    }
-
-    private void AddTag()
-    {
-        var result = EventsService.AddTag(Session.CurrentEmail, NewTag);
-        DirectoryMessage = result.Message;
-        NewTag = string.Empty;
-        LoadData();
-    }
-
-    private string GetTagDraft(string key) => TagDrafts.TryGetValue(key, out var value) ? value : key;
-
-    private void SetTagDraft(string key, string? value) => TagDrafts[key] = value?.Trim() ?? string.Empty;
-
-    private void RenameTag(string current)
-    {
-        var result = EventsService.RenameTag(Session.CurrentEmail, current, GetTagDraft(current));
-        DirectoryMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteTag(string current)
-    {
-        var result = EventsService.DeleteTag(Session.CurrentEmail, current);
-        DirectoryMessage = result.Message;
-        LoadData();
-    }
-
-    private void AddDistrict()
-    {
-        var result = EventsService.AddDistrict(Session.CurrentEmail, NewDistrict);
-        DirectoryMessage = result.Message;
-        NewDistrict = string.Empty;
-        LoadData();
-    }
-
-    private string GetDistrictDraft(string key) => DistrictDrafts.TryGetValue(key, out var value) ? value : key;
-
-    private void SetDistrictDraft(string key, string? value) => DistrictDrafts[key] = value?.Trim() ?? string.Empty;
-
-    private void RenameDistrict(string current)
-    {
-        var result = EventsService.RenameDistrict(Session.CurrentEmail, current, GetDistrictDraft(current));
-        DirectoryMessage = result.Message;
-        LoadData();
-    }
-
-    private void DeleteDistrict(string current)
-    {
-        var result = EventsService.DeleteDistrict(Session.CurrentEmail, current);
-        DirectoryMessage = result.Message;
-        LoadData();
-    }
-
-    private void RefreshAnalytics()
-    {
-        Analytics = EventsService.GetAnalyticsReports(AnalyticsFrom, AnalyticsTo, AnalyticsHorizonMonths);
-    }
-
+    private void RefreshAnalytics() => Analytics = EventsService.GetAnalyticsReports(AnalyticsFrom, AnalyticsTo, AnalyticsHorizonMonths);
     private void PrepareAnalyticsExport()
     {
         AnalyticsCsvContent = EventsService.BuildAnalyticsCsv(SelectedReportKind, AnalyticsFrom, AnalyticsTo, AnalyticsHorizonMonths, Session.CurrentEmail);
         AnalyticsSpreadsheetContent = EventsService.BuildAnalyticsSpreadsheetText(SelectedReportKind, AnalyticsFrom, AnalyticsTo, AnalyticsHorizonMonths, Session.CurrentEmail);
     }
+    private void SaveSettings() { SettingsMessage = EventsService.UpdateSystemSettings(Session.CurrentEmail, Settings).Message; LoadData(); }
 
-    private void SaveSettings()
-    {
-        var result = EventsService.UpdateSystemSettings(Session.CurrentEmail, Settings);
-        SettingsMessage = result.Message;
-        LoadData();
-    }
-
-    private static string RoleLabel(AppRole role) => role switch
-    {
-        AppRole.User => "Участник",
-        AppRole.Organizer => "Организатор",
-        AppRole.Admin => "Администратор",
-        _ => "Гость"
-    };
-
-    private static string ReportStatusLabel(ReportStatus status) => status switch
-    {
-        ReportStatus.Open => "Открыта",
-        ReportStatus.InProgress => "В работе",
-        ReportStatus.Resolved => "Закрыта",
-        _ => status.ToString()
-    };
-
-    private static string VenueProposalStatusLabel(VenueProposalStatus status) => status switch
-    {
-        VenueProposalStatus.Pending => "Ожидает",
-        VenueProposalStatus.Approved => "Одобрено",
-        VenueProposalStatus.Rejected => "Отклонено",
-        _ => status.ToString()
-    };
-
-    private static string ReportKindLabel(AnalyticsReportKind kind) => kind switch
+    private static string RoleLabel(AppRole r) => r switch { AppRole.User => "Участник", AppRole.Organizer => "Организатор", AppRole.Admin => "Администратор", _ => "Гость" };
+    private static string ReportStatusLabel(ReportStatus s) => s switch { ReportStatus.Open => "Открыта", ReportStatus.InProgress => "В работе", ReportStatus.Resolved => "Закрыта", _ => s.ToString() };
+    private static string ReportKindLabel(AnalyticsReportKind k) => k switch
     {
         AnalyticsReportKind.ParticipantsByCategory => "Участники по категориям",
         AnalyticsReportKind.VenueLoad => "Загруженность площадок",
         AnalyticsReportKind.OrganizerPerformance => "Результативность организаторов",
         AnalyticsReportKind.AttendanceVariance => "План и факт по явке",
         AnalyticsReportKind.ApprovedEventsPlan => "План утвержденных мероприятий",
-        _ => kind.ToString()
+        _ => k.ToString()
     };
 }
